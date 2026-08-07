@@ -22,7 +22,8 @@
     --text-dim:#9aa0ac;
     --shadow: 0 6px 18px rgba(0,0,0,.35);
   }
-  *{box-sizing:border-box;}
+  *{box-sizing:border-box; user-select:none; -webkit-user-select:none; -moz-user-select:none; -ms-user-select:none;}
+  input, textarea{ user-select:text; -webkit-user-select:text; }
   html,body{margin:0;height:100%; overflow:hidden;}
   body{
     background:
@@ -34,7 +35,8 @@
     height:100vh;
     overflow:hidden;
   }
-  ::selection{background:var(--brass); color:#14161b;}
+  ::selection{background:transparent;}
+  img, svg{ -webkit-user-drag:none; user-drag:none; pointer-events:auto; }
   ::-webkit-scrollbar{width:0px; height:0px; display:none;}
   ::-webkit-scrollbar-thumb{background:transparent;}
   ::-webkit-scrollbar-track{background:transparent;}
@@ -453,6 +455,15 @@
 <div class="toast" id="toast"></div>
 
 <script>
+document.addEventListener('dragstart', e => e.preventDefault());
+document.addEventListener('selectstart', e => {
+  const t = e.target;
+  if (t.tagName !== 'INPUT' && t.tagName !== 'TEXTAREA') e.preventDefault();
+});
+document.addEventListener('copy', e => {
+  const t = e.target;
+  if (t.tagName !== 'INPUT' && t.tagName !== 'TEXTAREA') e.preventDefault();
+});
 /* ============================= STATE ============================= */
 let state = null;
 let currentProjectId = null;
