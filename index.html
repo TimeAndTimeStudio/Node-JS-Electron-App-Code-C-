@@ -424,6 +424,28 @@
   </div>
 </div>
 
+<!-- หน้าแยกสำหรับสร้างฟังก์ชันใหม่ (ตั้งชื่อเท่านั้น) -->
+<div class="fullpage" id="fnManagerModal">
+  <div class="fullpage-inner">
+    <div class="fullpage-header">
+      <button class="hbtn" id="closeFnManagerBtn">กลับหน้าหลัก</button>
+      <h3 style="margin:0;">เพิ่มฟังก์ชัน</h3>
+    </div>
+    <div class="fullpage-body">
+      <div class="fullpage-col-l">
+        <div class="section-title" style="margin:0 0 4px;">สร้างฟังก์ชันใหม่</div>
+        <input class="txt" id="fnNameInput" placeholder="ตั้งชื่อฟังก์ชัน เช่น myFunction" style="width:100%;">
+        <button class="hbtn primary" id="fnAddBtn" style="width:100%; justify-content:center;">สร้างฟังก์ชัน</button>
+      </div>
+      <div class="fullpage-col-r">
+        <div class="section-title" style="margin:0 0 4px;">ฟังก์ชันทั้งหมด</div>
+        <div id="fnManagerList"></div>
+        <div class="empty-note" id="fnManagerEmptyNote" style="display:none;">ยังไม่มีฟังก์ชันที่สร้างไว้</div>
+      </div>
+    </div>
+  </div>
+</div>
+
 <div class="toast" id="toast"></div>
 
 <script>
@@ -671,12 +693,75 @@ function renderFnList(){
   });
 }
 
+/* หน้าจัดการฟังก์ชัน (fullpage เหมือนหน้าสร้างบล็อก): แก้ชื่อฟังก์ชันได้เฉพาะที่นี่ */
+function renderFnManagerList(){
+  const wrap = document.getElementById('fnManagerList');
+  const emptyNote = document.getElementById('fnManagerEmptyNote');
+  wrap.innerHTML = '';
+  if(!state.functions.length){
+    emptyNote.style.display = 'block';
+    return;
+  }
+  emptyNote.style.display = 'none';
+  state.functions.forEach(fn=>{
+    const el = document.createElement('div');
+    el.className = 'block palette-item';
+    el.style.cssText = 'display:flex; align-items:center; gap:8px;';
+    el.innerHTML = `
+      <input class="txt name-input" style="flex:1; min-width:0;" spellcheck="false" value="${escapeHtml(fn.name)}">
+      <button class="icon-btn del" title="ลบ" style="flex:none;">x</button>
+    `;
+    el.querySelector('.name-input').oninput = (e)=>{ fn.name = e.target.value; renderPreview(); renderFnList(); };
+    el.querySelector('.del').onclick = ()=>{
+      if(state.functions.length===1){ showToast('ต้องมีอย่างน้อย 1 ฟังก์ชัน'); return; }
+      if(!confirm('ลบฟังก์ชัน "'+fn.name+'" ?')) return;
+      state.functions = state.functions.filter(f=>f.id!==fn.id);
+      if(state.selectedFnId===fn.id) state.selectedFnId = state.functions[0].id;
+      renderAll();
+      renderFnManagerList();
+    };
+    wrap.appendChild(el);
+  });
+}
+
 /* ---- แผงบล็อกด้านซ้าย + แคตตาล็อกในหน้าจัดการ: จัดกลุ่มตามหมวดหมู่ ---- */
 let collapsedCats = {}; // เก็บสถานะหมวดที่พับไว้ (ใช้ร่วมกันทั้ง 2 ที่)
 
 function renderBlockPalette(){
-  renderCatalogInto('blockPalette', 'paletteEmptyNote', true);   // แผงด้านซ้าย: ลากได้
-  renderCatalogInto('blockManagerList', 'managerEmptyNote', false); // หน้าจัดการ: ไม่ต้องลาก เน้นจัดหมวด/ลบ
+  renderSidebarPaletteFlat('blockPalette', 'paletteEmptyNote'); // แผงด้านซ้าย: แสดงแค่ชื่อ ลากได้ แก้ไม่ได้
+  renderCatalogInto('blockManagerList', 'managerEmptyNote', false); // หน้าจัดการ: แก้/ย้ายหมวด/ลบได้
+}
+
+/* แผงบล็อกด้านซ้าย: รายการเรียบๆ แสดงเฉพาะชื่อ ไม่มีหมวดหมู่ ลากได้อย่างเดียว
+   การแก้ไข/ย้ายหมวด/ลบ ทำได้เฉพาะในหน้า "เพิ่มบล็อก" เท่านั้น */
+function renderSidebarPaletteFlat(containerId, emptyNoteId){
+  const wrap = document.getElementById(containerId);
+  const emptyNote = document.getElementById(emptyNoteId);
+  if(!wrap) return;
+  wrap.innerHTML = '';
+
+  if(!state.paletteBlocks || state.paletteBlocks.length === 0){
+    if(emptyNote) emptyNote.style.display = 'block';
+    return;
+  }
+  if(emptyNote) emptyNote.style.display = 'none';
+
+  state.paletteBlocks.forEach(pb=>{
+    const el = document.createElement('div');
+    el.className = 'block palette-item';
+    el.draggable = true;
+    el.innerHTML = `<div style="font-weight:600; color:var(--brass); font-size:13.5px;">${escapeHtml(pb.name)}</div>`;
+    el.addEventListener('dragstart', (e)=>{
+      dragState = { source:'palette', paletteId: pb.id };
+      e.dataTransfer.effectAllowed = 'copy';
+      try{ e.dataTransfer.setData('text/plain', ''); }catch(err){}
+    });
+    el.addEventListener('dragend', ()=>{
+      document.querySelectorAll('.block.drag-over').forEach(x=>x.classList.remove('drag-over'));
+      dragState = null;
+    });
+    wrap.appendChild(el);
+  });
 }
 
 function renderCatalogInto(containerId, emptyNoteId, draggable){
@@ -816,19 +901,6 @@ function renderCanvas(){
   col.innerHTML = '';
   const fn = currentFn();
   if(!fn) return;
-
-  // function header editor
-  const header = document.createElement('div');
-  header.className = 'fn-header';
-  header.innerHTML = `
-    <div class="fn-sig-row">
-      <span style="color:var(--blue)">void</span>
-      <input class="txt name-input" value="${escapeHtml(fn.name)}" spellcheck="false">
-      <span style="color:var(--text-dim)">()</span>
-    </div>
-  `;
-  col.appendChild(header);
-  header.querySelector('.name-input').oninput = (e)=>{ fn.name = e.target.value; document.querySelectorAll('.fn-item .name')[state.functions.indexOf(fn)].textContent = fn.name+'()'; renderPreview(); };
 
   const title = document.createElement('div');
   title.className = 'section-title';
@@ -994,12 +1066,26 @@ document.getElementById('btnNew').onclick = ()=>{
 };
 
 document.getElementById('activityAddFn').onclick = ()=>{
-  const id = uid();
-  const n = state.functions.length + 1;
-  state.functions.push({ id, name:'myFunction'+n, returnType:'void', blocks:[] });
-  state.selectedFnId = id;
-  renderAll();
+  document.getElementById('fnManagerModal').style.display = 'flex';
+  document.getElementById('fnNameInput').value = '';
+  renderFnManagerList();
+  setTimeout(()=>document.getElementById('fnNameInput').focus(), 50);
+};
+document.getElementById('closeFnManagerBtn').onclick = ()=>{
+  document.getElementById('fnManagerModal').style.display = 'none';
   switchPanel('functions');
+};
+document.getElementById('fnAddBtn').onclick = ()=>{
+  const nameInput = document.getElementById('fnNameInput');
+  const n = state.functions.length + 1;
+  const name = nameInput.value.trim() || ('myFunction'+n);
+  const id = uid();
+  state.functions.push({ id, name, returnType:'void', blocks:[] });
+  state.selectedFnId = id;
+  nameInput.value = '';
+  renderAll();
+  renderFnManagerList();
+  nameInput.focus();
 };
 
 /* ============================= INIT ============================= */
