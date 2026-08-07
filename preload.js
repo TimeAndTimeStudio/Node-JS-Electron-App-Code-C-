@@ -13,3 +13,9 @@ contextBridge.exposeInMainWorld('nativeFile', {
   openStoreFolder: () => ipcRenderer.invoke('file:openStoreFolder'),
   getStoreDir: () => ipcRenderer.invoke('file:getStoreDir'),
 });
+
+contextBridge.exposeInMainWorld('nativeWindow', {
+  toggleFullScreen: () => ipcRenderer.invoke('window:toggleFullScreen'),
+  isFullScreen: () => ipcRenderer.invoke('window:isFullScreen'),
+  onFullScreenChanged: (cb) => ipcRenderer.on('window:fullScreenChanged', (event, isFull) => cb(isFull)),
+});

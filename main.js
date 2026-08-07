@@ -134,11 +134,24 @@ ipcMain.handle('file:getStoreDir', () => {
   return { path: getStoreDir() };
 });
 
+// ---- สลับโหมดเต็มจอ (เมนูบาร์ปิดอยู่ จึงไม่มี F11 ของ Electron เอง ต้องทำเอง) ----
+ipcMain.handle('window:toggleFullScreen', (event) => {
+  const win = BrowserWindow.fromWebContents(event.sender);
+  const next = !win.isFullScreen();
+  win.setFullScreen(next);
+  return next;
+});
+ipcMain.handle('window:isFullScreen', (event) => {
+  const win = BrowserWindow.fromWebContents(event.sender);
+  return win.isFullScreen();
+});
+
 function createWindow() {
   const win = new BrowserWindow({
     width: 1440,
     height: 920,
     backgroundColor: '#14161b',
+    fullscreenable: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -147,6 +160,20 @@ function createWindow() {
     }
   });
   win.loadFile('index.html');
+
+  // F11 สลับเต็มจอ, Esc ออกจากเต็มจอ (ทำเองเพราะปิด application menu ไว้)
+  win.webContents.on('before-input-event', (event, input) => {
+    if (input.type !== 'keyDown') return;
+    if (input.key === 'F11') {
+      win.setFullScreen(!win.isFullScreen());
+    } else if (input.key === 'Escape' && win.isFullScreen()) {
+      win.setFullScreen(false);
+    }
+  });
+
+  // แจ้ง renderer ทุกครั้งที่สถานะเต็มจอเปลี่ยน (เช่นผู้ใช้กด F11 หรือปุ่มเต็มจอของ OS เอง)
+  win.on('enter-full-screen', () => win.webContents.send('window:fullScreenChanged', true));
+  win.on('leave-full-screen', () => win.webContents.send('window:fullScreenChanged', false));
 }
 
 app.whenReady().then(() => {
