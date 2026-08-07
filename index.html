@@ -219,6 +219,12 @@
   .palette button:hover{ background:var(--panel2); color:var(--brass); }
   .palette .swatch{ width:8px; height:8px; border-radius:2px; flex:none; }
 
+  .palette-item{
+    cursor:grab; user-select:none;
+  }
+  .palette-item:active{ cursor:grabbing; }
+  .palette-item .phint{ font-size:11px; color:var(--text-dim); margin-top:4px; }
+
   .empty-canvas{
     text-align:center; color:var(--text-dim); padding:60px 10px; border:1.5px dashed var(--border); border-radius:14px;
     font-size:13.5px; line-height:1.8;
@@ -272,6 +278,9 @@
     <div id="fnList"></div>
     <button class="addfn" id="addFnBtn">＋ เพิ่มฟังก์ชันใหม่</button>
 
+    <div class="section-title" style="margin-top:24px;">แผงบล็อก (ลากไปวางในแคนวาส)</div>
+    <div id="blockPalette"></div>
+
     <div class="section-title" style="margin-top:24px;">โปรเจกต์ที่บันทึกไว้</div>
     <div class="save-list" id="saveList"></div>
     <button class="addfn" id="openFolderBtn" style="margin-top:10px;">📁 เปิดโฟลเดอร์ไฟล์บนเครื่อง</button>
@@ -310,7 +319,7 @@
 /* ============================= STATE ============================= */
 let state = null;
 let currentProjectId = null;
-let dragState = null; // { arr, idx } ของบล็อกที่กำลังลากอยู่ ใช้จัดลำดับบล็อกด้วยเมาส์
+let dragState = null; // { source:'palette', blockType } หรือ { source:'existing', arr, idx } ของสิ่งที่กำลังลากอยู่
 
 function uid(){ return 'b' + Math.random().toString(36).slice(2,10); }
 
@@ -468,6 +477,7 @@ function generateFullCpp(){
 function renderAll(){
   document.getElementById('projName').textContent = state.name;
   renderFnList();
+  renderBlockPalette();
   renderCanvas();
   renderPreview();
 }
@@ -495,8 +505,33 @@ function renderFnList(){
   });
 }
 
-let pageView = 'add'; // 'add' = หน้าเพิ่มบล็อก, 'arrange' = หน้าลากจัดเรียงอย่างเดียว
+/* ---- แผงบล็อกด้านซ้าย: ลากจากตรงนี้ไปวางในแคนวาสได้เลย ---- */
+function renderBlockPalette(){
+  const wrap = document.getElementById('blockPalette');
+  wrap.innerHTML = '';
+  Object.keys(BLOCK_META).forEach(type=>{
+    const meta = BLOCK_META[type];
+    const el = document.createElement('div');
+    el.className = 'block palette-item';
+    el.draggable = true;
+    el.innerHTML = `
+      <span class="btag ${meta.tag}">${meta.label}</span>
+      <div class="phint">⠿⠿ ลากไปวางในแคนวาส</div>
+    `;
+    el.addEventListener('dragstart', (e)=>{
+      dragState = { source:'palette', blockType:type };
+      e.dataTransfer.effectAllowed = 'copy';
+      try{ e.dataTransfer.setData('text/plain', ''); }catch(err){}
+    });
+    el.addEventListener('dragend', ()=>{
+      document.querySelectorAll('.block.drag-over').forEach(x=>x.classList.remove('drag-over'));
+      dragState = null;
+    });
+    wrap.appendChild(el);
+  });
+}
 
+/* ---- แคนวาสหน้าเดียว: แสดงบล็อกทั้งหมด แก้ไขได้ในตัว ลากจัดลำดับได้ ---- */
 function renderCanvas(){
   const col = document.getElementById('canvasCol');
   col.innerHTML = '';
@@ -516,123 +551,107 @@ function renderCanvas(){
   col.appendChild(header);
   header.querySelector('.name-input').oninput = (e)=>{ fn.name = e.target.value; document.querySelectorAll('.fn-item .name')[state.functions.indexOf(fn)].textContent = fn.name+'()'; renderPreview(); };
 
-  // ---- แท็บสลับ 2 หน้า: เพิ่มบล็อก / ลากจัดเรียง ----
-  const tabs = document.createElement('div');
-  tabs.style.cssText = 'display:flex; gap:8px; margin-bottom:16px;';
-  const tabAdd = document.createElement('button');
-  tabAdd.className = 'hbtn' + (pageView==='add' ? ' primary' : '');
-  tabAdd.textContent = '＋ เพิ่มบล็อก';
-  tabAdd.onclick = ()=>{ pageView = 'add'; renderCanvas(); };
-  const tabArrange = document.createElement('button');
-  tabArrange.className = 'hbtn' + (pageView==='arrange' ? ' primary' : '');
-  tabArrange.textContent = '⠿⠿ ลากจัดเรียง (' + fn.blocks.length + ')';
-  tabArrange.onclick = ()=>{ pageView = 'arrange'; renderCanvas(); };
-  tabs.appendChild(tabAdd); tabs.appendChild(tabArrange);
-  col.appendChild(tabs);
-
-  if(pageView === 'add'){
-    col.appendChild(renderAddBlockPage(fn));
-  } else {
-    col.appendChild(renderArrangePage(fn));
-  }
-}
-
-/* ---- หน้า 1: เพิ่มบล็อก (เรียกฟังก์ชันที่มีอยู่แล้ว) ---- */
-function renderAddBlockPage(fn){
-  const wrap = document.createElement('div');
-
   const title = document.createElement('div');
   title.className = 'section-title';
-  title.textContent = 'เพิ่มบล็อกเรียกฟังก์ชันที่มีอยู่แล้ว';
-  wrap.appendChild(title);
-
-  const formBox = document.createElement('div');
-  formBox.className = 'fn-header';
-  formBox.style.cssText = 'display:flex; flex-direction:column; gap:10px;';
-
-  const row1 = document.createElement('div');
-  row1.className = 'block-row';
-  const lblF = document.createElement('span'); lblF.style.color='var(--text-dim)'; lblF.style.fontSize='12px'; lblF.textContent='เรียก:';
-  const fnameInput = document.createElement('input');
-  fnameInput.className = 'txt expr';
-  fnameInput.placeholder = 'ชื่อฟังก์ชันที่มีอยู่แล้วในโค้ดอื่น';
-  fnameInput.value = 'ฟังก์ชันที่มีอยู่แล้ว';
-  const lblP1 = document.createElement('span'); lblP1.style.color='var(--text-dim)'; lblP1.textContent='(';
-  const argsInput = document.createElement('input');
-  argsInput.className = 'txt expr';
-  argsInput.placeholder = 'อาร์กิวเมนต์ เช่น a, b';
-  const lblP2 = document.createElement('span'); lblP2.style.color='var(--text-dim)'; lblP2.textContent=')';
-  row1.appendChild(lblF); row1.appendChild(fnameInput); row1.appendChild(lblP1); row1.appendChild(argsInput); row1.appendChild(lblP2);
-  formBox.appendChild(row1);
-
-  const addBtn = document.createElement('button');
-  addBtn.className = 'hbtn primary';
-  addBtn.style.alignSelf = 'flex-start';
-  addBtn.textContent = '＋ เพิ่มบล็อกนี้เข้าในฟังก์ชัน';
-  addBtn.onclick = ()=>{
-    const name = fnameInput.value.trim();
-    if(!name){ showToast('กรอกชื่อฟังก์ชันก่อน'); return; }
-    fn.blocks.push({...blockDefaults('call'), fname:name, args:argsInput.value});
-    showToast('เพิ่มบล็อก "' + name + '()" แล้ว — ไปแท็บ "ลากจัดเรียง" เพื่อจัดลำดับ');
-    argsInput.value='';
-    renderPreview();
-    renderCanvas(); // อัปเดตตัวเลขจำนวนบล็อกบนแท็บ
-  };
-  formBox.appendChild(addBtn);
-  wrap.appendChild(formBox);
+  title.textContent = 'ลำดับบล็อกในฟังก์ชัน';
+  col.appendChild(title);
 
   const hint = document.createElement('div');
   hint.className = 'empty-note';
-  hint.textContent = fn.blocks.length
-    ? 'ตอนนี้มี ' + fn.blocks.length + ' บล็อกแล้ว ไปที่แท็บ "ลากจัดเรียง" ด้านบนเพื่อสลับลำดับหรือลบ'
-    : 'ยังไม่มีบล็อกในฟังก์ชันนี้ — กรอกชื่อฟังก์ชันด้านบนแล้วกด "เพิ่มบล็อกนี้เข้าในฟังก์ชัน"';
-  wrap.appendChild(hint);
-
-  return wrap;
-}
-
-/* ---- หน้า 2: ลากจัดเรียงอย่างเดียว (ไม่มีแก้ไข ไม่มีเพิ่ม) ---- */
-function renderArrangePage(fn){
-  const wrap = document.createElement('div');
-  const title = document.createElement('div');
-  title.className = 'section-title';
-  title.textContent = 'ลากบล็อกเพื่อจัดลำดับ (ลบได้ แก้ไขไม่ได้ที่นี่)';
-  wrap.appendChild(title);
-
-  if(fn.blocks.length===0){
-    const empty = document.createElement('div');
-    empty.className = 'empty-canvas';
-    empty.textContent = 'ยังไม่มีบล็อก — ไปแท็บ "＋ เพิ่มบล็อก" ก่อน';
-    wrap.appendChild(empty);
-    return wrap;
-  }
+  hint.style.marginBottom = '10px';
+  hint.textContent = 'ลากบล็อกจากแผงด้านซ้ายมาวางตรงตำแหน่งที่ต้องการ — แก้ชื่อฟังก์ชัน/อาร์กิวเมนต์ในบล็อกได้เลย ลากบล็อกที่มีอยู่แล้วเพื่อสลับลำดับ กด ✕ เพื่อลบ';
+  col.appendChild(hint);
 
   const slot = document.createElement('div');
   slot.className = 'container-slot';
-  fn.blocks.forEach((b, idx)=> slot.appendChild(renderDragOnlyBlock(b, fn.blocks, idx)));
-  wrap.appendChild(slot);
-  return wrap;
+
+  if(fn.blocks.length === 0){
+    const empty = document.createElement('div');
+    empty.className = 'empty-canvas';
+    empty.textContent = '⠿⠿ ลากบล็อกจากแผงด้านซ้ายมาวางที่นี่';
+    attachDnD(empty, fn.blocks, 0);
+    slot.appendChild(empty);
+  } else {
+    fn.blocks.forEach((b, idx)=> slot.appendChild(renderBlockEl(b, fn.blocks, idx)));
+  }
+  col.appendChild(slot);
 }
 
-function renderDragOnlyBlock(b, arr, idx){
+/* ผูก drag-over / drop ให้กับ element ที่ตำแหน่ง idx ใน arr
+   รองรับทั้งการ "วางบล็อกใหม่จากแผง" และ "ลากบล็อกเดิมเพื่อสลับตำแหน่ง" */
+function attachDnD(el, arr, idx){
+  el.addEventListener('dragover', (e)=>{
+    if(!dragState) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = dragState.source === 'palette' ? 'copy' : 'move';
+    el.classList.add('drag-over');
+  });
+  el.addEventListener('dragleave', ()=> el.classList.remove('drag-over'));
+  el.addEventListener('drop', (e)=>{
+    if(!dragState) return;
+    e.preventDefault();
+    el.classList.remove('drag-over');
+
+    if(dragState.source === 'palette'){
+      const newBlock = blockDefaults(dragState.blockType);
+      arr.splice(idx, 0, newBlock);
+      dragState = null;
+      renderAll();
+      showToast('เพิ่มบล็อกแล้ว — แก้ชื่อฟังก์ชัน/อาร์กิวเมนต์ในบล็อกได้เลย');
+      return;
+    }
+
+    if(dragState.source === 'existing' && dragState.arr === arr){
+      const from = dragState.idx, to = idx;
+      dragState = null;
+      if(from === to || from === to - 1){ return; }
+      const [moved] = arr.splice(from, 1);
+      const insertAt = from < to ? to - 1 : to;
+      arr.splice(insertAt, 0, moved);
+      renderAll();
+      return;
+    }
+
+    dragState = null;
+  });
+}
+
+function renderBlockEl(b, arr, idx){
   const meta = BLOCK_META[b.type] || {label:b.type, tag:'tag-call'};
   const el = document.createElement('div');
   el.className = 'block';
   el.innerHTML = `
-    <span class="drag-handle" title="ลากเพื่อจัดลำดับ">⠿⠿</span>
+    <span class="drag-handle" title="ลากเพื่อสลับตำแหน่ง">⠿⠿</span>
     <span class="btag ${meta.tag}">${meta.label}</span>
     <div class="block-actions"><button class="icon-btn del" title="ลบ">✕</button></div>
-    <div class="block-row" style="margin-top:8px; opacity:.85;">${escapeHtml(b.fname||'')}(${escapeHtml(b.args||'')});</div>
+    <div class="block-row" style="margin-top:8px;"></div>
   `;
 
-  // ลากได้เฉพาะจาก handle เพื่อไม่รบกวนการแตะปุ่มลบ
+  const row = el.querySelector('.block-row');
+  const fnameInput = document.createElement('input');
+  fnameInput.className = 'txt expr';
+  fnameInput.placeholder = 'ชื่อฟังก์ชันที่มีอยู่แล้ว';
+  fnameInput.value = b.fname || '';
+  fnameInput.oninput = ()=>{ b.fname = fnameInput.value; renderPreview(); };
+  const lblP1 = document.createElement('span'); lblP1.style.color='var(--text-dim)'; lblP1.textContent='(';
+  const argsInput = document.createElement('input');
+  argsInput.className = 'txt expr';
+  argsInput.placeholder = 'อาร์กิวเมนต์ เช่น a, b';
+  argsInput.value = b.args || '';
+  argsInput.oninput = ()=>{ b.args = argsInput.value; renderPreview(); };
+  const lblP2 = document.createElement('span'); lblP2.style.color='var(--text-dim)'; lblP2.textContent=');';
+  row.appendChild(fnameInput); row.appendChild(lblP1); row.appendChild(argsInput); row.appendChild(lblP2);
+
+  el.querySelector('.del').onclick = ()=>{ arr.splice(idx,1); renderAll(); };
+
+  // ลากได้เฉพาะจาก handle เพื่อไม่รบกวนการพิมพ์ในช่องกรอก
   el.draggable = false;
   const handle = el.querySelector('.drag-handle');
   handle.addEventListener('mousedown', ()=>{ el.draggable = true; });
   handle.addEventListener('touchstart', ()=>{ el.draggable = true; }, {passive:true});
   document.addEventListener('mouseup', ()=>{ el.draggable = false; });
   el.addEventListener('dragstart', (e)=>{
-    dragState = { arr, idx };
+    dragState = { source:'existing', arr, idx };
     el.classList.add('dragging');
     e.dataTransfer.effectAllowed = 'move';
     try{ e.dataTransfer.setData('text/plain', ''); }catch(err){}
@@ -642,26 +661,8 @@ function renderDragOnlyBlock(b, arr, idx){
     document.querySelectorAll('.block.drag-over').forEach(x=>x.classList.remove('drag-over'));
     dragState = null;
   });
-  el.addEventListener('dragover', (e)=>{
-    if(!dragState || dragState.arr !== arr) return;
-    e.preventDefault();
-    e.dataTransfer.dropEffect = 'move';
-    el.classList.add('drag-over');
-  });
-  el.addEventListener('dragleave', ()=> el.classList.remove('drag-over'));
-  el.addEventListener('drop', (e)=>{
-    if(!dragState || dragState.arr !== arr) return;
-    e.preventDefault();
-    el.classList.remove('drag-over');
-    const from = dragState.idx, to = idx;
-    dragState = null;
-    if(from === to) return;
-    const [moved] = arr.splice(from, 1);
-    arr.splice(to, 0, moved);
-    renderCanvas(); renderPreview();
-  });
 
-  el.querySelector('.del').onclick = ()=>{ arr.splice(idx,1); renderCanvas(); renderPreview(); };
+  attachDnD(el, arr, idx);
 
   return el;
 }
