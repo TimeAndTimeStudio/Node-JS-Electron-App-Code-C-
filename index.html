@@ -339,7 +339,7 @@ function blockDefaults(type){
     case 'for': return {...base, init:'int i = 0', cond:'i < 10', step:'i++', body:[]};
     case 'while': return {...base, cond:'true', body:[]};
     case 'return': return {...base, expr:'0'};
-    case 'call': return {...base, fid:null, args:''};
+    case 'call': return {...base, fname:'ฟังก์ชันที่มีอยู่แล้ว', args:''};
     case 'raw': return {...base, code:'// เขียนโค้ดของคุณเอง'};
   }
 }
@@ -447,11 +447,7 @@ function blockToCpp(b, indent){
   switch(b.type){
     case 'print': return `${I}std::cout << ${b.expr} << std::endl;`;
     case 'return': return `${I}return ${b.expr};`;
-    case 'call': {
-      const target = state.functions.find(f => f.id === b.fid);
-      const fname = target ? target.name : '/* ฟังก์ชันถูกลบไปแล้ว */';
-      return `${I}${fname}(${b.args});`;
-    }
+    case 'call': return `${I}${b.fname}(${b.args});`;
     case 'raw': return b.code.split('\n').map(l=> I + l).join('\n');
     case 'if': {
       let s = `${I}if (${b.cond}) {\n${blocksToCpp(b.then, indent+1)}\n${I}}`;
@@ -634,21 +630,8 @@ function renderBlock(b, arr, idx){
     row.appendChild(mkInput(b.expr,'ค่าที่จะส่งกลับ', v=>b.expr=v, true));
   } else if(b.type==='call'){
     row.appendChild(lbl('เรียก:'));
-    // ให้เลือกได้เฉพาะฟังก์ชันที่มีอยู่แล้วในโปรเจกต์เท่านั้น (ตายตัว ห้ามพิมพ์เอง)
-    if(state.functions.length===0){
-      row.appendChild(lbl('(ยังไม่มีฟังก์ชันให้เลือก)'));
-    } else {
-      if(!state.functions.some(f=>f.id===b.fid)) b.fid = state.functions[0].id;
-      const sel = document.createElement('select');
-      state.functions.forEach(f=>{
-        const op = document.createElement('option');
-        op.value = f.id; op.textContent = f.name + '()';
-        if(f.id === b.fid) op.selected = true;
-        sel.appendChild(op);
-      });
-      sel.onchange = ()=>{ b.fid = sel.value; renderPreview(); };
-      row.appendChild(sel);
-    }
+    // พิมพ์ชื่อฟังก์ชันที่มีอยู่แล้ว (อาจอยู่ในโค้ด C++ อื่นที่จะเอามารวมกัน ไม่จำเป็นต้องอยู่ในโปรเจกต์นี้)
+    row.appendChild(mkInput(b.fname,'ชื่อฟังก์ชันที่มีอยู่แล้วในโค้ดอื่น', v=>b.fname=v, true));
     row.appendChild(lbl('('));
     row.appendChild(mkInput(b.args,'อาร์กิวเมนต์ เช่น a, b', v=>b.args=v, true));
     row.appendChild(lbl(')'));

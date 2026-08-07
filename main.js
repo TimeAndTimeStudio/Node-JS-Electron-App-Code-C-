@@ -18,7 +18,9 @@ function getStoreDir() {
 }
 
 function keyToFile(key) {
-  const safe = key.replace(/[^a-zA-Z0-9_\-:.]/g, '_');
+  // ห้ามมี ':' เพราะ Windows ใช้ ':' เฉพาะ drive letter เท่านั้น (เช่น C:)
+  // ถ้าปล่อยผ่านจะทำให้ fs.renameSync พังด้วย EINVAL บน Windows
+  const safe = key.replace(/[^a-zA-Z0-9_\-.]/g, '_');
   return path.join(getStoreDir(), safe + '.json');
 }
 
@@ -77,7 +79,12 @@ ipcMain.handle('storage:delete', (event, key) => {
 ipcMain.handle('storage:list', (event, prefix) => {
   try {
     const dir = getStoreDir();
-    const files = fs.readdirSync(dir).filter(f => f.endsWith('.json') && !f.includes('.tmp'));
+    const allFiles = fs.readdirSync(dir);
+    // ล้าง .tmp ค้างจากการ rename ที่เคยพังไว้ก่อนหน้า (เช่นบั๊ก ':' บน Windows)
+    allFiles.filter(f => f.includes('.tmp')).forEach(f => {
+      try { fs.unlinkSync(path.join(dir, f)); console.warn('ลบไฟล์ temp ค้าง:', f); } catch (e) {}
+    });
+    const files = allFiles.filter(f => f.endsWith('.json') && !f.includes('.tmp'));
     const keys = [];
     for (const f of files) {
       const full = path.join(dir, f);
