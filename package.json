@@ -1,0 +1,12 @@
+{
+  "name": "jigsaw-cpp-builder",
+  "version": "1.0.0",
+  "description": "ต่อจิ๊กซอสร้างโค้ด C++ แล้วบันทึกไฟล์ลงเครื่องจริง",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron ."
+  },
+  "devDependencies": {
+    "electron": "^31.0.0"
+  }
+}
