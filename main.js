@@ -3,8 +3,16 @@ const path = require('path');
 const fs = require('fs');
 
 // โฟลเดอร์เก็บไฟล์โปรเจกต์ทั้งหมด (ไฟล์จริงบนเครื่อง ไม่ใช่ localStorage)
+// ใช้โฟลเดอร์ Documents แทน userData/AppData เพราะ AppData ถูกซ่อนลึกมาก
+// ผู้ใช้หาไม่เจอเองว่าไฟล์ไปอยู่ที่ไหน ทำให้เข้าใจผิดว่า "ไม่ได้เซฟ"
 function getStoreDir() {
-  const dir = path.join(app.getPath('userData'), 'projects');
+  let base;
+  try {
+    base = app.getPath('documents');
+  } catch (e) {
+    base = app.getPath('userData'); // เผื่อบางเครื่องไม่มี Documents (เช่นบาง Linux)
+  }
+  const dir = path.join(base, 'JigsawCppProjects');
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
   return dir;
 }
@@ -82,8 +90,15 @@ ipcMain.handle('file:saveCpp', async (event, content, suggestedName) => {
 });
 
 // เปิดโฟลเดอร์ที่เก็บโปรเจกต์ทั้งหมด (ให้ผู้ใช้เห็นไฟล์จริงบนเครื่อง)
-ipcMain.handle('file:openStoreFolder', () => {
-  shell.openPath(getStoreDir());
+ipcMain.handle('file:openStoreFolder', async () => {
+  const dir = getStoreDir();
+  const errMsg = await shell.openPath(dir); // string ว่าง = สำเร็จ, ไม่ว่าง = ข้อความ error
+  return { path: dir, error: errMsg || null };
+});
+
+// ส่ง path ของโฟลเดอร์เก็บไฟล์ให้ renderer แสดงผลตรงๆ ในหน้าแอป
+ipcMain.handle('file:getStoreDir', () => {
+  return { path: getStoreDir() };
 });
 
 function createWindow() {
