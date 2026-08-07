@@ -292,9 +292,6 @@
 
 </div>
 
-<!-- palette popup -->
-<div class="palette" id="palette"></div>
-
 <!-- save modal -->
 <div class="modal-bg" id="saveModal">
   <div class="modal" style="width:min(420px,100%);">
@@ -346,12 +343,6 @@ function blockDefaults(type){
 
 const BLOCK_META = {
   call:   {label:'เรียกฟังก์ชันที่มีอยู่แล้ว', tag:'tag-call',   swatch:'#c1a8ff'},
-  print:  {label:'แสดงผล (cout)',  tag:'tag-print',  swatch:'#7fe0b8'},
-  if:     {label:'เงื่อนไข if',     tag:'tag-if',     swatch:'#e3a857'},
-  for:    {label:'ลูป for',         tag:'tag-for',    swatch:'#e3a857'},
-  while:  {label:'ลูป while',       tag:'tag-while',  swatch:'#e3a857'},
-  return: {label:'ส่งค่ากลับ return', tag:'tag-return', swatch:'#f19bb0'},
-  raw:    {label:'โค้ดกำหนดเอง',    tag:'tag-raw',    swatch:'#c9c9c9'},
 };
 
 /* ============================= STORAGE ============================= */
@@ -504,6 +495,8 @@ function renderFnList(){
   });
 }
 
+let pageView = 'add'; // 'add' = หน้าเพิ่มบล็อก, 'arrange' = หน้าลากจัดเรียงอย่างเดียว
+
 function renderCanvas(){
   const col = document.getElementById('canvasCol');
   col.innerHTML = '';
@@ -521,55 +514,122 @@ function renderCanvas(){
     </div>
   `;
   col.appendChild(header);
-
   header.querySelector('.name-input').oninput = (e)=>{ fn.name = e.target.value; document.querySelectorAll('.fn-item .name')[state.functions.indexOf(fn)].textContent = fn.name+'()'; renderPreview(); };
 
-  // block canvas
-  const slotWrap = document.createElement('div');
-  slotWrap.className = 'section-title';
-  slotWrap.textContent = 'เนื้อหาฟังก์ชัน (ลากบล็อกจิ๊กซอมาต่อกัน)';
-  col.appendChild(slotWrap);
+  // ---- แท็บสลับ 2 หน้า: เพิ่มบล็อก / ลากจัดเรียง ----
+  const tabs = document.createElement('div');
+  tabs.style.cssText = 'display:flex; gap:8px; margin-bottom:16px;';
+  const tabAdd = document.createElement('button');
+  tabAdd.className = 'hbtn' + (pageView==='add' ? ' primary' : '');
+  tabAdd.textContent = '＋ เพิ่มบล็อก';
+  tabAdd.onclick = ()=>{ pageView = 'add'; renderCanvas(); };
+  const tabArrange = document.createElement('button');
+  tabArrange.className = 'hbtn' + (pageView==='arrange' ? ' primary' : '');
+  tabArrange.textContent = '⠿⠿ ลากจัดเรียง (' + fn.blocks.length + ')';
+  tabArrange.onclick = ()=>{ pageView = 'arrange'; renderCanvas(); };
+  tabs.appendChild(tabAdd); tabs.appendChild(tabArrange);
+  col.appendChild(tabs);
 
-  if(fn.blocks.length===0){
-    const empty = document.createElement('div');
-    empty.className='empty-canvas';
-    empty.textContent = 'ยังไม่มีบล็อก — กดปุ่ม "＋ เพิ่มบล็อก" ด้านล่างเพื่อเริ่มต่อจิ๊กซอชิ้นแรก';
-    col.appendChild(empty);
+  if(pageView === 'add'){
+    col.appendChild(renderAddBlockPage(fn));
   } else {
-    col.appendChild(renderContainer(fn.blocks));
+    col.appendChild(renderArrangePage(fn));
   }
-
-  const addBtn = document.createElement('button');
-  addBtn.className = 'add-block-btn';
-  addBtn.innerHTML = '＋ เพิ่มบล็อก';
-  addBtn.onclick = (e)=> openPalette(e, fn.blocks);
-  col.appendChild(addBtn);
 }
 
-function renderContainer(arr){
+/* ---- หน้า 1: เพิ่มบล็อก (เรียกฟังก์ชันที่มีอยู่แล้ว) ---- */
+function renderAddBlockPage(fn){
   const wrap = document.createElement('div');
-  wrap.className = 'container-slot';
-  arr.forEach((b, idx)=> wrap.appendChild(renderBlock(b, arr, idx)));
+
+  const title = document.createElement('div');
+  title.className = 'section-title';
+  title.textContent = 'เพิ่มบล็อกเรียกฟังก์ชันที่มีอยู่แล้ว';
+  wrap.appendChild(title);
+
+  const formBox = document.createElement('div');
+  formBox.className = 'fn-header';
+  formBox.style.cssText = 'display:flex; flex-direction:column; gap:10px;';
+
+  const row1 = document.createElement('div');
+  row1.className = 'block-row';
+  const lblF = document.createElement('span'); lblF.style.color='var(--text-dim)'; lblF.style.fontSize='12px'; lblF.textContent='เรียก:';
+  const fnameInput = document.createElement('input');
+  fnameInput.className = 'txt expr';
+  fnameInput.placeholder = 'ชื่อฟังก์ชันที่มีอยู่แล้วในโค้ดอื่น';
+  fnameInput.value = 'ฟังก์ชันที่มีอยู่แล้ว';
+  const lblP1 = document.createElement('span'); lblP1.style.color='var(--text-dim)'; lblP1.textContent='(';
+  const argsInput = document.createElement('input');
+  argsInput.className = 'txt expr';
+  argsInput.placeholder = 'อาร์กิวเมนต์ เช่น a, b';
+  const lblP2 = document.createElement('span'); lblP2.style.color='var(--text-dim)'; lblP2.textContent=')';
+  row1.appendChild(lblF); row1.appendChild(fnameInput); row1.appendChild(lblP1); row1.appendChild(argsInput); row1.appendChild(lblP2);
+  formBox.appendChild(row1);
+
+  const addBtn = document.createElement('button');
+  addBtn.className = 'hbtn primary';
+  addBtn.style.alignSelf = 'flex-start';
+  addBtn.textContent = '＋ เพิ่มบล็อกนี้เข้าในฟังก์ชัน';
+  addBtn.onclick = ()=>{
+    const name = fnameInput.value.trim();
+    if(!name){ showToast('กรอกชื่อฟังก์ชันก่อน'); return; }
+    fn.blocks.push({...blockDefaults('call'), fname:name, args:argsInput.value});
+    showToast('เพิ่มบล็อก "' + name + '()" แล้ว — ไปแท็บ "ลากจัดเรียง" เพื่อจัดลำดับ');
+    argsInput.value='';
+    renderPreview();
+    renderCanvas(); // อัปเดตตัวเลขจำนวนบล็อกบนแท็บ
+  };
+  formBox.appendChild(addBtn);
+  wrap.appendChild(formBox);
+
+  const hint = document.createElement('div');
+  hint.className = 'empty-note';
+  hint.textContent = fn.blocks.length
+    ? 'ตอนนี้มี ' + fn.blocks.length + ' บล็อกแล้ว ไปที่แท็บ "ลากจัดเรียง" ด้านบนเพื่อสลับลำดับหรือลบ'
+    : 'ยังไม่มีบล็อกในฟังก์ชันนี้ — กรอกชื่อฟังก์ชันด้านบนแล้วกด "เพิ่มบล็อกนี้เข้าในฟังก์ชัน"';
+  wrap.appendChild(hint);
+
   return wrap;
 }
 
-function renderBlock(b, arr, idx){
-  const meta = BLOCK_META[b.type];
+/* ---- หน้า 2: ลากจัดเรียงอย่างเดียว (ไม่มีแก้ไข ไม่มีเพิ่ม) ---- */
+function renderArrangePage(fn){
+  const wrap = document.createElement('div');
+  const title = document.createElement('div');
+  title.className = 'section-title';
+  title.textContent = 'ลากบล็อกเพื่อจัดลำดับ (ลบได้ แก้ไขไม่ได้ที่นี่)';
+  wrap.appendChild(title);
+
+  if(fn.blocks.length===0){
+    const empty = document.createElement('div');
+    empty.className = 'empty-canvas';
+    empty.textContent = 'ยังไม่มีบล็อก — ไปแท็บ "＋ เพิ่มบล็อก" ก่อน';
+    wrap.appendChild(empty);
+    return wrap;
+  }
+
+  const slot = document.createElement('div');
+  slot.className = 'container-slot';
+  fn.blocks.forEach((b, idx)=> slot.appendChild(renderDragOnlyBlock(b, fn.blocks, idx)));
+  wrap.appendChild(slot);
+  return wrap;
+}
+
+function renderDragOnlyBlock(b, arr, idx){
+  const meta = BLOCK_META[b.type] || {label:b.type, tag:'tag-call'};
   const el = document.createElement('div');
   el.className = 'block';
-  const tagHtml = `<span class="drag-handle" title="ลากเพื่อจัดลำดับ">⠿⠿</span><span class="btag ${meta.tag}">${meta.label}</span>`;
-  const actionsHtml = `<div class="block-actions">
-      ${idx>0?'<button class="icon-btn up" title="ย้ายขึ้น">↑</button>':''}
-      ${idx<arr.length-1?'<button class="icon-btn down" title="ย้ายลง">↓</button>':''}
-      <button class="icon-btn del" title="ลบ">✕</button>
-    </div>`;
-  el.innerHTML = tagHtml + actionsHtml;
+  el.innerHTML = `
+    <span class="drag-handle" title="ลากเพื่อจัดลำดับ">⠿⠿</span>
+    <span class="btag ${meta.tag}">${meta.label}</span>
+    <div class="block-actions"><button class="icon-btn del" title="ลบ">✕</button></div>
+    <div class="block-row" style="margin-top:8px; opacity:.85;">${escapeHtml(b.fname||'')}(${escapeHtml(b.args||'')});</div>
+  `;
 
-  // ---- ลากบล็อกเพื่อจัดลำดับใหม่ (เฉพาะภายในคอนเทนเนอร์เดียวกัน) ----
-  // เปิด draggable เฉพาะตอนกดที่ handle เพื่อไม่ให้รบกวนการเลือกข้อความในช่อง input/select
+  // ลากได้เฉพาะจาก handle เพื่อไม่รบกวนการแตะปุ่มลบ
   el.draggable = false;
   const handle = el.querySelector('.drag-handle');
   handle.addEventListener('mousedown', ()=>{ el.draggable = true; });
+  handle.addEventListener('touchstart', ()=>{ el.draggable = true; }, {passive:true});
   document.addEventListener('mouseup', ()=>{ el.draggable = false; });
   el.addEventListener('dragstart', (e)=>{
     dragState = { arr, idx };
@@ -583,7 +643,7 @@ function renderBlock(b, arr, idx){
     dragState = null;
   });
   el.addEventListener('dragover', (e)=>{
-    if(!dragState || dragState.arr !== arr) return; // อนุญาตเฉพาะสลับในระดับเดียวกัน
+    if(!dragState || dragState.arr !== arr) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = 'move';
     el.classList.add('drag-over');
@@ -601,131 +661,10 @@ function renderBlock(b, arr, idx){
     renderCanvas(); renderPreview();
   });
 
-  const row = document.createElement('div');
-  row.className = 'block-row';
-  el.appendChild(row);
-
-  const types = ['int','double','float','bool','string','char','auto'];
-
-  function mkSelect(options, value, onchange){
-    const s = document.createElement('select');
-    options.forEach(o=>{ const op=document.createElement('option'); op.value=o; op.textContent=o; if(o===value) op.selected=true; s.appendChild(op); });
-    s.onchange = ()=>{ onchange(s.value); renderPreview(); };
-    return s;
-  }
-  function mkInput(value, placeholder, onchange, wide){
-    const i = document.createElement('input');
-    i.value = value; i.placeholder = placeholder||'';
-    if(wide) i.className='expr';
-    i.oninput = ()=>{ onchange(i.value); renderPreview(); };
-    return i;
-  }
-  function lbl(text){ const s=document.createElement('span'); s.style.color='var(--text-dim)'; s.style.fontSize='12px'; s.textContent=text; return s; }
-
-  if(b.type==='print'){
-    row.appendChild(lbl('cout <<'));
-    row.appendChild(mkInput(b.expr,'"ข้อความ" หรือ ตัวแปร', v=>b.expr=v, true));
-  } else if(b.type==='return'){
-    row.appendChild(lbl('return'));
-    row.appendChild(mkInput(b.expr,'ค่าที่จะส่งกลับ', v=>b.expr=v, true));
-  } else if(b.type==='call'){
-    row.appendChild(lbl('เรียก:'));
-    // พิมพ์ชื่อฟังก์ชันที่มีอยู่แล้ว (อาจอยู่ในโค้ด C++ อื่นที่จะเอามารวมกัน ไม่จำเป็นต้องอยู่ในโปรเจกต์นี้)
-    row.appendChild(mkInput(b.fname,'ชื่อฟังก์ชันที่มีอยู่แล้วในโค้ดอื่น', v=>b.fname=v, true));
-    row.appendChild(lbl('('));
-    row.appendChild(mkInput(b.args,'อาร์กิวเมนต์ เช่น a, b', v=>b.args=v, true));
-    row.appendChild(lbl(')'));
-  } else if(b.type==='raw'){
-    const ta = document.createElement('textarea');
-    ta.value = b.code; ta.rows=3; ta.style.width='100%'; ta.spellcheck=false;
-    ta.oninput = ()=>{ b.code = ta.value; renderPreview(); };
-    el.appendChild(ta);
-  } else if(b.type==='if'){
-    row.appendChild(lbl('if ('));
-    row.appendChild(mkInput(b.cond,'เงื่อนไข', v=>b.cond=v, true));
-    row.appendChild(lbl(')'));
-    const nest = document.createElement('div'); nest.className='nested';
-    nest.innerHTML = '<div class="nested-label">ถ้าเป็นจริง (then)</div>';
-    nest.appendChild(renderContainer(b.then));
-    const addThen = document.createElement('button'); addThen.className='add-block-btn'; addThen.innerHTML='＋ เพิ่มบล็อกใน then';
-    addThen.onclick = (e)=> openPalette(e, b.then);
-    nest.appendChild(addThen);
-    el.appendChild(nest);
-
-    const elseToggle = document.createElement('label');
-    elseToggle.style.cssText='display:flex;gap:6px;align-items:center;font-size:12px;color:var(--text-dim);margin-top:8px;cursor:pointer;';
-    elseToggle.innerHTML = `<input type="checkbox" ${b.hasElse?'checked':''}> เพิ่มเงื่อนไข else`;
-    elseToggle.querySelector('input').onchange = (e)=>{ b.hasElse = e.target.checked; renderCanvas(); renderPreview(); };
-    el.appendChild(elseToggle);
-
-    if(b.hasElse){
-      const nest2 = document.createElement('div'); nest2.className='nested';
-      nest2.innerHTML = '<div class="nested-label">ถ้าไม่จริง (else)</div>';
-      nest2.appendChild(renderContainer(b.els));
-      const addElse = document.createElement('button'); addElse.className='add-block-btn'; addElse.innerHTML='＋ เพิ่มบล็อกใน else';
-      addElse.onclick = (e)=> openPalette(e, b.els);
-      nest2.appendChild(addElse);
-      el.appendChild(nest2);
-    }
-  } else if(b.type==='for'){
-    row.appendChild(lbl('for ('));
-    row.appendChild(mkInput(b.init,'เริ่มต้น', v=>b.init=v));
-    row.appendChild(lbl(';'));
-    row.appendChild(mkInput(b.cond,'เงื่อนไข', v=>b.cond=v));
-    row.appendChild(lbl(';'));
-    row.appendChild(mkInput(b.step,'เพิ่มค่า', v=>b.step=v));
-    row.appendChild(lbl(')'));
-    const nest = document.createElement('div'); nest.className='nested';
-    nest.innerHTML = '<div class="nested-label">ทำซ้ำ</div>';
-    nest.appendChild(renderContainer(b.body));
-    const addB = document.createElement('button'); addB.className='add-block-btn'; addB.innerHTML='＋ เพิ่มบล็อกในลูป';
-    addB.onclick = (e)=> openPalette(e, b.body);
-    nest.appendChild(addB);
-    el.appendChild(nest);
-  } else if(b.type==='while'){
-    row.appendChild(lbl('while ('));
-    row.appendChild(mkInput(b.cond,'เงื่อนไข', v=>b.cond=v, true));
-    row.appendChild(lbl(')'));
-    const nest = document.createElement('div'); nest.className='nested';
-    nest.innerHTML = '<div class="nested-label">ทำซ้ำ</div>';
-    nest.appendChild(renderContainer(b.body));
-    const addB = document.createElement('button'); addB.className='add-block-btn'; addB.innerHTML='＋ เพิ่มบล็อกในลูป';
-    addB.onclick = (e)=> openPalette(e, b.body);
-    nest.appendChild(addB);
-    el.appendChild(nest);
-  }
-
   el.querySelector('.del').onclick = ()=>{ arr.splice(idx,1); renderCanvas(); renderPreview(); };
-  const upBtn = el.querySelector('.up'); if(upBtn) upBtn.onclick = ()=>{ [arr[idx-1],arr[idx]]=[arr[idx],arr[idx-1]]; renderCanvas(); renderPreview(); };
-  const downBtn = el.querySelector('.down'); if(downBtn) downBtn.onclick = ()=>{ [arr[idx+1],arr[idx]]=[arr[idx],arr[idx+1]]; renderCanvas(); renderPreview(); };
 
   return el;
 }
-
-function openPalette(evt, targetArr){
-  const pal = document.getElementById('palette');
-  pal.innerHTML = '';
-  Object.keys(BLOCK_META).forEach(type=>{
-    const meta = BLOCK_META[type];
-    const btn = document.createElement('button');
-    btn.innerHTML = `<span class="swatch" style="background:${meta.swatch}"></span>${meta.label}`;
-    btn.onclick = ()=>{
-      targetArr.push(blockDefaults(type));
-      pal.style.display='none';
-      renderCanvas(); renderPreview();
-    };
-    pal.appendChild(btn);
-  });
-  const rect = evt.target.getBoundingClientRect();
-  pal.style.left = Math.min(rect.left, window.innerWidth-240) + 'px';
-  pal.style.top = (rect.bottom + 6) + 'px';
-  pal.style.display = 'block';
-  evt.stopPropagation();
-}
-document.addEventListener('click', (e)=>{
-  const pal = document.getElementById('palette');
-  if(pal.style.display==='block' && !pal.contains(e.target)) pal.style.display='none';
-});
 
 function highlightCpp(code){
   return escapeHtml(code)
