@@ -278,8 +278,16 @@
     <div id="fnList"></div>
     <button class="addfn" id="addFnBtn">＋ เพิ่มฟังก์ชันใหม่</button>
 
-    <div class="section-title" style="margin-top:24px;">แผงบล็อก (ลากไปวางในแคนวาส)</div>
+    <div class="section-title" style="margin-top:24px;">สร้างบล็อกไว้ล่วงหน้า</div>
+    <div class="fn-header" style="padding:12px; display:flex; flex-direction:column; gap:8px;">
+      <input class="txt" id="paletteFnameInput" placeholder="ชื่อฟังก์ชันที่มีอยู่แล้ว" style="width:100%;">
+      <input class="txt" id="paletteArgsInput" placeholder="อาร์กิวเมนต์ เช่น a, b" style="width:100%;">
+      <button class="hbtn primary" id="paletteAddBtn" style="width:100%; justify-content:center;">＋ สร้างบล็อก</button>
+    </div>
+
+    <div class="section-title" style="margin-top:16px;">แผงบล็อก (ลากไปวางในแคนวาส)</div>
     <div id="blockPalette"></div>
+    <div class="empty-note" id="paletteEmptyNote" style="display:none;">ยังไม่มีบล็อกที่สร้างไว้ — กรอกฟอร์มด้านบนแล้วกด "สร้างบล็อก"</div>
 
     <div class="section-title" style="margin-top:24px;">โปรเจกต์ที่บันทึกไว้</div>
     <div class="save-list" id="saveList"></div>
@@ -328,6 +336,7 @@ function defaultProject(name){
   return {
     name: name || 'โปรเจกต์ไม่มีชื่อ',
     selectedFnId: fnId,
+    paletteBlocks: [],
     functions: [
       {
         id: fnId, name:'main', returnType:'void',
@@ -394,6 +403,7 @@ async function loadProject(id){
     const payload = JSON.parse(r.value);
     state = payload.data;
     currentProjectId = payload.id;
+    if(!state.paletteBlocks) state.paletteBlocks = [];
     if(!state.selectedFnId && state.functions[0]) state.selectedFnId = state.functions[0].id;
     renderAll();
     showToast('โหลด "' + payload.name + '" แล้ว');
@@ -505,21 +515,36 @@ function renderFnList(){
   });
 }
 
-/* ---- แผงบล็อกด้านซ้าย: ลากจากตรงนี้ไปวางในแคนวาสได้เลย ---- */
+/* ---- แผงบล็อกด้านซ้าย: สร้างบล็อกไว้ล่วงหน้า (ตั้งชื่อ+ใส่ฟังก์ชันเสร็จแล้ว) แล้วลากจากตรงนี้ไปวางในแคนวาส ---- */
 function renderBlockPalette(){
   const wrap = document.getElementById('blockPalette');
+  const emptyNote = document.getElementById('paletteEmptyNote');
   wrap.innerHTML = '';
-  Object.keys(BLOCK_META).forEach(type=>{
-    const meta = BLOCK_META[type];
+
+  if(!state.paletteBlocks || state.paletteBlocks.length === 0){
+    emptyNote.style.display = 'block';
+    return;
+  }
+  emptyNote.style.display = 'none';
+
+  state.paletteBlocks.forEach(pb=>{
+    const meta = BLOCK_META[pb.type] || {label:pb.type, tag:'tag-call'};
     const el = document.createElement('div');
     el.className = 'block palette-item';
     el.draggable = true;
     el.innerHTML = `
       <span class="btag ${meta.tag}">${meta.label}</span>
+      <div class="block-actions"><button class="icon-btn del" title="ลบออกจากแผง">✕</button></div>
+      <div class="block-row" style="margin-top:8px;">${escapeHtml(pb.fname)}(${escapeHtml(pb.args)});</div>
       <div class="phint">⠿⠿ ลากไปวางในแคนวาส</div>
     `;
+    el.querySelector('.del').onclick = (e)=>{
+      e.stopPropagation();
+      state.paletteBlocks = state.paletteBlocks.filter(x=>x.id!==pb.id);
+      renderBlockPalette();
+    };
     el.addEventListener('dragstart', (e)=>{
-      dragState = { source:'palette', blockType:type };
+      dragState = { source:'palette', paletteId: pb.id };
       e.dataTransfer.effectAllowed = 'copy';
       try{ e.dataTransfer.setData('text/plain', ''); }catch(err){}
     });
@@ -531,7 +556,20 @@ function renderBlockPalette(){
   });
 }
 
-/* ---- แคนวาสหน้าเดียว: แสดงบล็อกทั้งหมด แก้ไขได้ในตัว ลากจัดลำดับได้ ---- */
+document.getElementById('paletteAddBtn').onclick = ()=>{
+  const fnameEl = document.getElementById('paletteFnameInput');
+  const argsEl = document.getElementById('paletteArgsInput');
+  const name = fnameEl.value.trim();
+  if(!name){ showToast('กรอกชื่อฟังก์ชันก่อน'); return; }
+  state.paletteBlocks.push({ id: uid(), type:'call', fname:name, args: argsEl.value.trim() });
+  fnameEl.value = '';
+  argsEl.value = '';
+  fnameEl.focus();
+  renderBlockPalette();
+  showToast('สร้างบล็อก "' + name + '()" แล้ว — ลากจากแผงไปวางในแคนวาสได้เลย');
+};
+
+/* ---- แคนวาสหน้าเดียว: แสดงบล็อกทั้งหมด ลากจัดลำดับได้ ลากบล็อกจากแผงมาวางแทรกได้ ---- */
 function renderCanvas(){
   const col = document.getElementById('canvasCol');
   col.innerHTML = '';
@@ -559,7 +597,7 @@ function renderCanvas(){
   const hint = document.createElement('div');
   hint.className = 'empty-note';
   hint.style.marginBottom = '10px';
-  hint.textContent = 'ลากบล็อกจากแผงด้านซ้ายมาวางตรงตำแหน่งที่ต้องการ — แก้ชื่อฟังก์ชัน/อาร์กิวเมนต์ในบล็อกได้เลย ลากบล็อกที่มีอยู่แล้วเพื่อสลับลำดับ กด ✕ เพื่อลบ';
+  hint.textContent = 'ลากบล็อกที่สร้างไว้จากแผงด้านซ้ายมาวางตรงตำแหน่งที่ต้องการ — ลากบล็อกที่วางไว้แล้วเพื่อสลับลำดับ กด ✕ เพื่อลบ';
   col.appendChild(hint);
 
   const slot = document.createElement('div');
@@ -578,7 +616,7 @@ function renderCanvas(){
 }
 
 /* ผูก drag-over / drop ให้กับ element ที่ตำแหน่ง idx ใน arr
-   รองรับทั้งการ "วางบล็อกใหม่จากแผง" และ "ลากบล็อกเดิมเพื่อสลับตำแหน่ง" */
+   รองรับทั้งการ "วางบล็อกที่สร้างไว้จากแผง" และ "ลากบล็อกเดิมเพื่อสลับตำแหน่ง" */
 function attachDnD(el, arr, idx){
   el.addEventListener('dragover', (e)=>{
     if(!dragState) return;
@@ -593,11 +631,12 @@ function attachDnD(el, arr, idx){
     el.classList.remove('drag-over');
 
     if(dragState.source === 'palette'){
-      const newBlock = blockDefaults(dragState.blockType);
-      arr.splice(idx, 0, newBlock);
+      const pb = state.paletteBlocks.find(x=>x.id === dragState.paletteId);
       dragState = null;
+      if(!pb) return;
+      const newBlock = { ...blockDefaults(pb.type), fname: pb.fname, args: pb.args };
+      arr.splice(idx, 0, newBlock);
       renderAll();
-      showToast('เพิ่มบล็อกแล้ว — แก้ชื่อฟังก์ชัน/อาร์กิวเมนต์ในบล็อกได้เลย');
       return;
     }
 
@@ -624,27 +663,12 @@ function renderBlockEl(b, arr, idx){
     <span class="drag-handle" title="ลากเพื่อสลับตำแหน่ง">⠿⠿</span>
     <span class="btag ${meta.tag}">${meta.label}</span>
     <div class="block-actions"><button class="icon-btn del" title="ลบ">✕</button></div>
-    <div class="block-row" style="margin-top:8px;"></div>
+    <div class="block-row" style="margin-top:8px;">${escapeHtml(b.fname||'')}(${escapeHtml(b.args||'')});</div>
   `;
-
-  const row = el.querySelector('.block-row');
-  const fnameInput = document.createElement('input');
-  fnameInput.className = 'txt expr';
-  fnameInput.placeholder = 'ชื่อฟังก์ชันที่มีอยู่แล้ว';
-  fnameInput.value = b.fname || '';
-  fnameInput.oninput = ()=>{ b.fname = fnameInput.value; renderPreview(); };
-  const lblP1 = document.createElement('span'); lblP1.style.color='var(--text-dim)'; lblP1.textContent='(';
-  const argsInput = document.createElement('input');
-  argsInput.className = 'txt expr';
-  argsInput.placeholder = 'อาร์กิวเมนต์ เช่น a, b';
-  argsInput.value = b.args || '';
-  argsInput.oninput = ()=>{ b.args = argsInput.value; renderPreview(); };
-  const lblP2 = document.createElement('span'); lblP2.style.color='var(--text-dim)'; lblP2.textContent=');';
-  row.appendChild(fnameInput); row.appendChild(lblP1); row.appendChild(argsInput); row.appendChild(lblP2);
 
   el.querySelector('.del').onclick = ()=>{ arr.splice(idx,1); renderAll(); };
 
-  // ลากได้เฉพาะจาก handle เพื่อไม่รบกวนการพิมพ์ในช่องกรอก
+  // ลากได้เฉพาะจาก handle
   el.draggable = false;
   const handle = el.querySelector('.drag-handle');
   handle.addEventListener('mousedown', ()=>{ el.draggable = true; });
@@ -730,6 +754,7 @@ async function init(){
           if(payload && payload.data && Array.isArray(payload.data.functions) && payload.data.functions.length){
             state = payload.data;
             currentProjectId = payload.id;
+            if(!state.paletteBlocks) state.paletteBlocks = [];
             if(!state.selectedFnId || !state.functions.find(f=>f.id===state.selectedFnId)){
               state.selectedFnId = state.functions[0].id;
             }
