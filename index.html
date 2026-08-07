@@ -219,6 +219,15 @@
   .palette-item:active{ cursor:grabbing; }
   .palette-item .phint{ font-size:11px; color:var(--text-dim); margin-top:4px; }
 
+  .cat-head{
+    display:flex; align-items:center; gap:6px; cursor:pointer; padding:6px 4px;
+    font-size:12px; color:var(--text-dim); text-transform:uppercase; letter-spacing:.8px;
+    border-bottom:1px solid var(--border); margin-bottom:6px; font-weight:600;
+  }
+  .cat-head:hover{ color:var(--brass); }
+  .cat-arrow{ font-size:10px; width:10px; flex:none; }
+  .cat-count{ margin-left:auto; background:var(--panel3); color:var(--text-dim); border-radius:20px; padding:1px 7px; font-size:10.5px; }
+
   .end-drop-zone{
     text-align:center; color:var(--text-dim); padding:16px 10px; margin-top:14px;
     border:1.5px dashed var(--border); border-radius:12px; font-size:12px;
@@ -281,12 +290,16 @@
     <div class="section-title" style="margin-top:24px;">สร้างบล็อกไว้ล่วงหน้า</div>
     <div class="fn-header" style="padding:12px; display:flex; flex-direction:column; gap:8px;">
       <input class="txt" id="paletteNameInput" placeholder="ตั้งชื่อบล็อก เช่น ทักทายผู้ใช้" style="width:100%;">
+      <input class="txt" id="paletteCategoryInput" placeholder="หมวดหมู่ เช่น คณิตศาสตร์" style="width:100%;">
       <input class="txt" id="paletteFnameInput" placeholder="ชื่อฟังก์ชันที่มีอยู่แล้ว" style="width:100%;">
       <input class="txt" id="paletteArgsInput" placeholder="อาร์กิวเมนต์ เช่น a, b" style="width:100%;">
+      <label style="font-size:12px; color:var(--text-dim); display:flex; gap:6px; align-items:center;">
+        <input type="checkbox" id="paletteNumArgCheck"> ให้ใส่อาร์กิวเมนต์เป็นตัวเลขได้ตอนลากลงแคนวาส
+      </label>
       <button class="hbtn primary" id="paletteAddBtn" style="width:100%; justify-content:center;">＋ สร้างบล็อก</button>
     </div>
 
-    <div class="section-title" style="margin-top:16px;">แผงบล็อก (ลากไปวางในแคนวาส)</div>
+    <div class="section-title" style="margin-top:16px;">แผงบล็อก (แยกเป็นแคตตาล็อกตามหมวดหมู่)</div>
     <div id="blockPalette"></div>
     <div class="empty-note" id="paletteEmptyNote" style="display:none;">ยังไม่มีบล็อกที่สร้างไว้ — กรอกฟอร์มด้านบนแล้วกด "สร้างบล็อก"</div>
 
@@ -516,7 +529,9 @@ function renderFnList(){
   });
 }
 
-/* ---- แผงบล็อกด้านซ้าย: สร้างบล็อกไว้ล่วงหน้า (ตั้งชื่อ+ใส่ฟังก์ชันเสร็จแล้ว) แล้วลากจากตรงนี้ไปวางในแคนวาส ---- */
+/* ---- แผงบล็อกด้านซ้าย: จัดเป็นแคตตาล็อกตามหมวดหมู่ ลากจากตรงนี้ไปวางในแคนวาสได้เลย ---- */
+let collapsedCats = {}; // เก็บสถานะหมวดที่พับไว้
+
 function renderBlockPalette(){
   const wrap = document.getElementById('blockPalette');
   const emptyNote = document.getElementById('paletteEmptyNote');
@@ -528,42 +543,83 @@ function renderBlockPalette(){
   }
   emptyNote.style.display = 'none';
 
+  // จัดกลุ่มบล็อกตามหมวดหมู่
+  const groups = {};
   state.paletteBlocks.forEach(pb=>{
-    const el = document.createElement('div');
-    el.className = 'block palette-item';
-    el.draggable = true;
-    el.innerHTML = `
-      <div class="block-actions"><button class="icon-btn del" title="ลบออกจากแผง">✕</button></div>
-      <div style="font-weight:600; color:var(--brass); font-size:13.5px;">${escapeHtml(pb.name)}</div>
-      <div class="phint">⠿⠿ ลากไปวางในแคนวาส</div>
-    `;
-    el.querySelector('.del').onclick = (e)=>{
-      e.stopPropagation();
-      state.paletteBlocks = state.paletteBlocks.filter(x=>x.id!==pb.id);
-      renderBlockPalette();
-    };
-    el.addEventListener('dragstart', (e)=>{
-      dragState = { source:'palette', paletteId: pb.id };
-      e.dataTransfer.effectAllowed = 'copy';
-      try{ e.dataTransfer.setData('text/plain', ''); }catch(err){}
-    });
-    el.addEventListener('dragend', ()=>{
-      document.querySelectorAll('.block.drag-over').forEach(x=>x.classList.remove('drag-over'));
-      dragState = null;
-    });
-    wrap.appendChild(el);
+    const cat = (pb.category || 'ทั่วไป').trim() || 'ทั่วไป';
+    if(!groups[cat]) groups[cat] = [];
+    groups[cat].push(pb);
+  });
+
+  Object.keys(groups).forEach(cat=>{
+    const catWrap = document.createElement('div');
+    catWrap.style.marginBottom = '10px';
+
+    const catHead = document.createElement('div');
+    catHead.className = 'cat-head';
+    const collapsed = !!collapsedCats[cat];
+    catHead.innerHTML = `<span class="cat-arrow">${collapsed ? '▸' : '▾'}</span><span>${escapeHtml(cat)}</span><span class="cat-count">${groups[cat].length}</span>`;
+    catHead.onclick = ()=>{ collapsedCats[cat] = !collapsedCats[cat]; renderBlockPalette(); };
+    catWrap.appendChild(catHead);
+
+    if(!collapsed){
+      const list = document.createElement('div');
+      groups[cat].forEach(pb=>{
+        const el = document.createElement('div');
+        el.className = 'block palette-item';
+        el.draggable = true;
+        el.innerHTML = `
+          <div class="block-actions"><button class="icon-btn del" title="ลบออกจากแผง">✕</button></div>
+          <div style="font-weight:600; color:var(--brass); font-size:13.5px;">${escapeHtml(pb.name)}</div>
+          <div class="phint">⠿⠿ ลากไปวางในแคนวาส</div>
+        `;
+        el.querySelector('.del').onclick = (e)=>{
+          e.stopPropagation();
+          state.paletteBlocks = state.paletteBlocks.filter(x=>x.id!==pb.id);
+          renderBlockPalette();
+        };
+        el.addEventListener('dragstart', (e)=>{
+          dragState = { source:'palette', paletteId: pb.id };
+          e.dataTransfer.effectAllowed = 'copy';
+          try{ e.dataTransfer.setData('text/plain', ''); }catch(err){}
+        });
+        el.addEventListener('dragend', ()=>{
+          document.querySelectorAll('.block.drag-over').forEach(x=>x.classList.remove('drag-over'));
+          dragState = null;
+        });
+        list.appendChild(el);
+      });
+      catWrap.appendChild(list);
+    }
+    wrap.appendChild(catWrap);
   });
 }
 
+const paletteArgsInput = document.getElementById('paletteArgsInput');
+const paletteNumArgCheck = document.getElementById('paletteNumArgCheck');
+paletteNumArgCheck.onchange = ()=>{
+  paletteArgsInput.type = paletteNumArgCheck.checked ? 'number' : 'text';
+  paletteArgsInput.placeholder = paletteNumArgCheck.checked ? 'เช่น 42' : 'อาร์กิวเมนต์ เช่น a, b';
+};
+
 document.getElementById('paletteAddBtn').onclick = ()=>{
   const nameEl = document.getElementById('paletteNameInput');
+  const catEl = document.getElementById('paletteCategoryInput');
   const fnameEl = document.getElementById('paletteFnameInput');
   const argsEl = document.getElementById('paletteArgsInput');
+  const isNumArg = document.getElementById('paletteNumArgCheck').checked;
   const label = nameEl.value.trim();
   const name = fnameEl.value.trim();
   if(!label){ showToast('ตั้งชื่อบล็อกก่อน'); return; }
   if(!name){ showToast('กรอกชื่อฟังก์ชันก่อน'); return; }
-  state.paletteBlocks.push({ id: uid(), type:'call', name: label, fname:name, args: argsEl.value.trim() });
+  if(isNumArg && argsEl.value.trim() !== '' && isNaN(Number(argsEl.value.trim()))){
+    showToast('ติ๊ก "อาร์กิวเมนต์เป็นตัวเลข" ไว้ แต่กรอกไม่ใช่ตัวเลข'); return;
+  }
+  state.paletteBlocks.push({
+    id: uid(), type:'call', name: label,
+    category: catEl.value.trim() || 'ทั่วไป',
+    fname:name, args: argsEl.value.trim(), isNumArg
+  });
   nameEl.value = '';
   fnameEl.value = '';
   argsEl.value = '';
@@ -642,7 +698,7 @@ function attachDnD(el, arr, idx){
       const pb = state.paletteBlocks.find(x=>x.id === dragState.paletteId);
       dragState = null;
       if(!pb) return;
-      const newBlock = { ...blockDefaults(pb.type), name: pb.name, fname: pb.fname, args: pb.args };
+      const newBlock = { ...blockDefaults(pb.type), name: pb.name, fname: pb.fname, args: pb.args, isNumArg: !!pb.isNumArg };
       arr.splice(idx, 0, newBlock);
       renderAll();
       return;
@@ -672,8 +728,25 @@ function renderBlockEl(b, arr, idx){
     <span class="btag ${meta.tag}">${meta.label}</span>
     <div class="block-actions"><button class="icon-btn del" title="ลบ">✕</button></div>
     <div style="font-weight:600; color:var(--brass); margin-top:6px; font-size:13px;">${escapeHtml(b.name||'')}</div>
-    <div class="block-row" style="margin-top:4px; opacity:.85;">${escapeHtml(b.fname||'')}(${escapeHtml(b.args||'')});</div>
+    <div class="block-row" style="margin-top:4px; opacity:.85;"></div>
   `;
+
+  const row = el.querySelector('.block-row');
+  row.appendChild(document.createTextNode(`${b.fname||''}(`));
+  if(b.isNumArg){
+    const numInput = document.createElement('input');
+    numInput.type = 'number';
+    numInput.className = 'txt';
+    numInput.style.cssText = 'width:80px; padding:4px 6px; font-size:12.5px;';
+    numInput.value = b.args || '';
+    numInput.oninput = ()=>{ b.args = numInput.value; renderPreview(); };
+    // ไม่ให้การคลิก/พิมพ์ในช่องนี้ไปเริ่ม drag ของบล็อกโดยไม่ตั้งใจ
+    numInput.addEventListener('mousedown', (e)=> e.stopPropagation());
+    row.appendChild(numInput);
+  } else {
+    row.appendChild(document.createTextNode(b.args||''));
+  }
+  row.appendChild(document.createTextNode(');'));
 
   el.querySelector('.del').onclick = ()=>{ arr.splice(idx,1); renderAll(); };
 
