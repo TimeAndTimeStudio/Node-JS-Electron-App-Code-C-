@@ -23,12 +23,28 @@ function keyToFile(key) {
 }
 
 // ---- storage:* คือ backend จริงที่เขียน/อ่านไฟล์ .json ลงดิสก์ ----
+// เขียนแบบ atomic: เขียนลงไฟล์ temp ก่อนแล้วค่อย rename ทับไฟล์จริง
+// ป้องกันไฟล์เหลือขนาด 0 ไบต์ กรณีโปรแกรมถูกปิด/ค้างระหว่างเขียนพอดี
 ipcMain.handle('storage:set', (event, key, value) => {
   try {
+    if (value === undefined || value === null) {
+      console.error('storage:set failed: value ว่างเปล่า (undefined/null)');
+      return null;
+    }
+    const content = JSON.stringify({ key, value });
+    if (!content || content.length === 0) {
+      console.error('storage:set failed: เนื้อหาที่จะเขียนว่างเปล่า');
+      return null;
+    }
     const file = keyToFile(key);
-    fs.writeFileSync(file, JSON.stringify({ key, value }), 'utf-8');
-    // ตรวจสอบว่าเขียนไฟล์สำเร็จจริง ไม่ใช่แค่ไม่ throw
-    if (!fs.existsSync(file)) throw new Error('เขียนไฟล์แล้วแต่ไม่พบไฟล์: ' + file);
+    const tmpFile = file + '.tmp' + process.pid + '_' + Date.now();
+    fs.writeFileSync(tmpFile, content, 'utf-8');
+    const written = fs.readFileSync(tmpFile, 'utf-8');
+    if (written.length !== content.length) {
+      fs.unlinkSync(tmpFile);
+      throw new Error('เขียนไฟล์ temp ไม่ครบ (' + written.length + '/' + content.length + ' ตัวอักษร)');
+    }
+    fs.renameSync(tmpFile, file); // atomic บนระบบไฟล์เดียวกัน
     return { key, value };
   } catch (err) {
     console.error('storage:set failed', err);
@@ -61,13 +77,23 @@ ipcMain.handle('storage:delete', (event, key) => {
 ipcMain.handle('storage:list', (event, prefix) => {
   try {
     const dir = getStoreDir();
-    const files = fs.readdirSync(dir).filter(f => f.endsWith('.json'));
+    const files = fs.readdirSync(dir).filter(f => f.endsWith('.json') && !f.includes('.tmp'));
     const keys = [];
     for (const f of files) {
+      const full = path.join(dir, f);
       try {
-        const data = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf-8'));
+        const raw = fs.readFileSync(full, 'utf-8');
+        if (!raw || raw.length === 0) {
+          // ไฟล์เสีย/ว่างเปล่าจากบั๊กเก่า ลบทิ้งเพื่อไม่ให้ค้างอยู่ในระบบ
+          console.warn('พบไฟล์ว่างเปล่า ลบทิ้ง:', full);
+          fs.unlinkSync(full);
+          continue;
+        }
+        const data = JSON.parse(raw);
         if (data && data.key && (!prefix || data.key.startsWith(prefix))) keys.push(data.key);
-      } catch (e) { /* ข้ามไฟล์เสีย */ }
+      } catch (e) {
+        console.warn('พบไฟล์เสีย ข้ามไป:', full, e.message);
+      }
     }
     return { keys };
   } catch (err) {
