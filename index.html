@@ -732,7 +732,7 @@ function renderBlockPalette(){
   renderCatalogInto('blockManagerList', 'managerEmptyNote', false); // หน้าจัดการ: แก้/ย้ายหมวด/ลบได้
 }
 
-/* แผงบล็อกด้านซ้าย: รายการเรียบๆ แสดงเฉพาะชื่อ ไม่มีหมวดหมู่ ลากได้อย่างเดียว
+/* แผงบล็อกด้านซ้าย: จัดเป็นแคตตาล็อกตามหมวดหมู่ (พับ/กางได้) แสดงแค่ชื่อ ลากได้อย่างเดียว
    การแก้ไข/ย้ายหมวด/ลบ ทำได้เฉพาะในหน้า "เพิ่มบล็อก" เท่านั้น */
 function renderSidebarPaletteFlat(containerId, emptyNoteId){
   const wrap = document.getElementById(containerId);
@@ -746,21 +746,46 @@ function renderSidebarPaletteFlat(containerId, emptyNoteId){
   }
   if(emptyNote) emptyNote.style.display = 'none';
 
+  // จัดกลุ่มบล็อกตามหมวดหมู่ เหมือนหน้าจัดการ แต่ไม่มีปุ่มแก้ไข/ย้าย/ลบ
+  const groups = {};
   state.paletteBlocks.forEach(pb=>{
-    const el = document.createElement('div');
-    el.className = 'block palette-item';
-    el.draggable = true;
-    el.innerHTML = `<div style="font-weight:600; color:var(--brass); font-size:13.5px;">${escapeHtml(pb.name)}</div>`;
-    el.addEventListener('dragstart', (e)=>{
-      dragState = { source:'palette', paletteId: pb.id };
-      e.dataTransfer.effectAllowed = 'copy';
-      try{ e.dataTransfer.setData('text/plain', ''); }catch(err){}
-    });
-    el.addEventListener('dragend', ()=>{
-      document.querySelectorAll('.block.drag-over').forEach(x=>x.classList.remove('drag-over'));
-      dragState = null;
-    });
-    wrap.appendChild(el);
+    const cat = (pb.category || 'ทั่วไป').trim() || 'ทั่วไป';
+    if(!groups[cat]) groups[cat] = [];
+    groups[cat].push(pb);
+  });
+
+  Object.keys(groups).forEach(cat=>{
+    const catWrap = document.createElement('div');
+    catWrap.style.marginBottom = '10px';
+
+    const catHead = document.createElement('div');
+    catHead.className = 'cat-head';
+    const collapsed = !!collapsedCats[cat];
+    catHead.innerHTML = `<span class="cat-arrow">${collapsed ? '▸' : '▾'}</span><span>${escapeHtml(cat)}</span><span class="cat-count">${groups[cat].length}</span>`;
+    catHead.onclick = ()=>{ collapsedCats[cat] = !collapsedCats[cat]; renderBlockPalette(); };
+    catWrap.appendChild(catHead);
+
+    if(!collapsed){
+      const list = document.createElement('div');
+      groups[cat].forEach(pb=>{
+        const el = document.createElement('div');
+        el.className = 'block palette-item';
+        el.draggable = true;
+        el.innerHTML = `<div style="font-weight:600; color:var(--brass); font-size:13.5px;">${escapeHtml(pb.name)}</div>`;
+        el.addEventListener('dragstart', (e)=>{
+          dragState = { source:'palette', paletteId: pb.id };
+          e.dataTransfer.effectAllowed = 'copy';
+          try{ e.dataTransfer.setData('text/plain', ''); }catch(err){}
+        });
+        el.addEventListener('dragend', ()=>{
+          document.querySelectorAll('.block.drag-over').forEach(x=>x.classList.remove('drag-over'));
+          dragState = null;
+        });
+        list.appendChild(el);
+      });
+      catWrap.appendChild(list);
+    }
+    wrap.appendChild(catWrap);
   });
 }
 
