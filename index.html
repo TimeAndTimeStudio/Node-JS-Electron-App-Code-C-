@@ -163,6 +163,10 @@
     box-shadow:var(--shadow);
   }
   .block + .block{ margin-top:14px; }
+  .block{ cursor:grab; }
+  .block.dragging{ opacity:.4; }
+  .block.drag-over{ outline:2px dashed var(--brass); outline-offset:2px; }
+  .block .drag-handle{ cursor:grab; color:var(--text-dim); font-size:12px; margin-right:6px; user-select:none; }
   .block::before{ /* top bump / notch connecting to previous piece */
     content:''; position:absolute; top:-9px; left:26px; width:20px; height:18px;
     background:var(--panel2); border:1px solid var(--border); border-bottom:none;
@@ -308,6 +312,7 @@
 /* ============================= STATE ============================= */
 let state = null;
 let currentProjectId = null;
+let dragState = null; // { arr, idx } ของบล็อกที่กำลังลากอยู่ ใช้จัดลำดับบล็อกด้วยเมาส์
 
 function uid(){ return 'b' + Math.random().toString(36).slice(2,10); }
 
@@ -333,7 +338,7 @@ function blockDefaults(type){
     case 'for': return {...base, init:'int i = 0', cond:'i < 10', step:'i++', body:[]};
     case 'while': return {...base, cond:'true', body:[]};
     case 'return': return {...base, expr:'0'};
-    case 'call': return {...base, fname:'ฟังก์ชันที่มีอยู่แล้ว', args:''};
+    case 'call': return {...base, fid:null, args:''};
     case 'raw': return {...base, code:'// เขียนโค้ดของคุณเอง'};
   }
 }
@@ -366,6 +371,10 @@ async function listSavedProjects(){
 }
 
 async function saveProject(name){
+  if(!window.storage){
+    showToast('บันทึกไม่สำเร็จ: ระบบไฟล์ไม่พร้อมใช้งาน (ลองปิดแล้วเปิดโปรแกรมใหม่)');
+    return;
+  }
   const id = currentProjectId || uid();
   const payload = { id, name, savedAt: Date.now(), data: state };
   try{
@@ -437,7 +446,11 @@ function blockToCpp(b, indent){
   switch(b.type){
     case 'print': return `${I}std::cout << ${b.expr} << std::endl;`;
     case 'return': return `${I}return ${b.expr};`;
-    case 'call': return `${I}${b.fname}(${b.args});`;
+    case 'call': {
+      const target = state.functions.find(f => f.id === b.fid);
+      const fname = target ? target.name : '/* ฟังก์ชันถูกลบไปแล้ว */';
+      return `${I}${fname}(${b.args});`;
+    }
     case 'raw': return b.code.split('\n').map(l=> I + l).join('\n');
     case 'if': {
       let s = `${I}if (${b.cond}) {\n${blocksToCpp(b.then, indent+1)}\n${I}}`;
@@ -547,13 +560,49 @@ function renderBlock(b, arr, idx){
   const meta = BLOCK_META[b.type];
   const el = document.createElement('div');
   el.className = 'block';
-  const tagHtml = `<span class="btag ${meta.tag}">${meta.label}</span>`;
+  const tagHtml = `<span class="drag-handle" title="ลากเพื่อจัดลำดับ">⠿⠿</span><span class="btag ${meta.tag}">${meta.label}</span>`;
   const actionsHtml = `<div class="block-actions">
       ${idx>0?'<button class="icon-btn up" title="ย้ายขึ้น">↑</button>':''}
       ${idx<arr.length-1?'<button class="icon-btn down" title="ย้ายลง">↓</button>':''}
       <button class="icon-btn del" title="ลบ">✕</button>
     </div>`;
   el.innerHTML = tagHtml + actionsHtml;
+
+  // ---- ลากบล็อกเพื่อจัดลำดับใหม่ (เฉพาะภายในคอนเทนเนอร์เดียวกัน) ----
+  // เปิด draggable เฉพาะตอนกดที่ handle เพื่อไม่ให้รบกวนการเลือกข้อความในช่อง input/select
+  el.draggable = false;
+  const handle = el.querySelector('.drag-handle');
+  handle.addEventListener('mousedown', ()=>{ el.draggable = true; });
+  document.addEventListener('mouseup', ()=>{ el.draggable = false; });
+  el.addEventListener('dragstart', (e)=>{
+    dragState = { arr, idx };
+    el.classList.add('dragging');
+    e.dataTransfer.effectAllowed = 'move';
+    try{ e.dataTransfer.setData('text/plain', ''); }catch(err){}
+  });
+  el.addEventListener('dragend', ()=>{
+    el.classList.remove('dragging');
+    document.querySelectorAll('.block.drag-over').forEach(x=>x.classList.remove('drag-over'));
+    dragState = null;
+  });
+  el.addEventListener('dragover', (e)=>{
+    if(!dragState || dragState.arr !== arr) return; // อนุญาตเฉพาะสลับในระดับเดียวกัน
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    el.classList.add('drag-over');
+  });
+  el.addEventListener('dragleave', ()=> el.classList.remove('drag-over'));
+  el.addEventListener('drop', (e)=>{
+    if(!dragState || dragState.arr !== arr) return;
+    e.preventDefault();
+    el.classList.remove('drag-over');
+    const from = dragState.idx, to = idx;
+    dragState = null;
+    if(from === to) return;
+    const [moved] = arr.splice(from, 1);
+    arr.splice(to, 0, moved);
+    renderCanvas(); renderPreview();
+  });
 
   const row = document.createElement('div');
   row.className = 'block-row';
@@ -584,7 +633,21 @@ function renderBlock(b, arr, idx){
     row.appendChild(mkInput(b.expr,'ค่าที่จะส่งกลับ', v=>b.expr=v, true));
   } else if(b.type==='call'){
     row.appendChild(lbl('เรียก:'));
-    row.appendChild(mkInput(b.fname,'ชื่อฟังก์ชันที่มีอยู่แล้วในโค้ดอื่น', v=>b.fname=v, true));
+    // ให้เลือกได้เฉพาะฟังก์ชันที่มีอยู่แล้วในโปรเจกต์เท่านั้น (ตายตัว ห้ามพิมพ์เอง)
+    if(state.functions.length===0){
+      row.appendChild(lbl('(ยังไม่มีฟังก์ชันให้เลือก)'));
+    } else {
+      if(!state.functions.some(f=>f.id===b.fid)) b.fid = state.functions[0].id;
+      const sel = document.createElement('select');
+      state.functions.forEach(f=>{
+        const op = document.createElement('option');
+        op.value = f.id; op.textContent = f.name + '()';
+        if(f.id === b.fid) op.selected = true;
+        sel.appendChild(op);
+      });
+      sel.onchange = ()=>{ b.fid = sel.value; renderPreview(); };
+      row.appendChild(sel);
+    }
     row.appendChild(lbl('('));
     row.appendChild(mkInput(b.args,'อาร์กิวเมนต์ เช่น a, b', v=>b.args=v, true));
     row.appendChild(lbl(')'));
@@ -729,6 +792,28 @@ document.getElementById('addFnBtn').onclick = ()=>{
 /* ============================= INIT ============================= */
 async function init(){
   state = defaultProject('โปรเจกต์ไม่มีชื่อ');
+  // โหลดโปรเจกต์ล่าสุดที่บันทึกไว้อัตโนมัติ (แก้ปัญหา "เซฟแล้วหาย" —
+  // ก่อนหน้านี้แอปจะเปิดเป็นโปรเจกต์เปล่าทุกครั้ง ทั้งที่ไฟล์ถูกเขียนลงดิสก์จริง)
+  if(!window.storage){
+    showToast('เตือน: ระบบบันทึกไฟล์ไม่พร้อมใช้งาน (preload โหลดไม่สำเร็จ)');
+  } else {
+    try{
+      const items = await listSavedProjects();
+      if(items.length){
+        const r = await window.storage.get('project:' + items[0].id, false);
+        if(r){
+          const payload = JSON.parse(r.value);
+          if(payload && payload.data && Array.isArray(payload.data.functions) && payload.data.functions.length){
+            state = payload.data;
+            currentProjectId = payload.id;
+            if(!state.selectedFnId || !state.functions.find(f=>f.id===state.selectedFnId)){
+              state.selectedFnId = state.functions[0].id;
+            }
+          }
+        }
+      }
+    }catch(e){ console.error('auto-load ล้มเหลว', e); }
+  }
   renderAll();
   await refreshSaveList();
 }

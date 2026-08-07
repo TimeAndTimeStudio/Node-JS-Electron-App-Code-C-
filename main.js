@@ -17,7 +17,10 @@ function keyToFile(key) {
 // ---- storage:* คือ backend จริงที่เขียน/อ่านไฟล์ .json ลงดิสก์ ----
 ipcMain.handle('storage:set', (event, key, value) => {
   try {
-    fs.writeFileSync(keyToFile(key), JSON.stringify({ key, value }), 'utf-8');
+    const file = keyToFile(key);
+    fs.writeFileSync(file, JSON.stringify({ key, value }), 'utf-8');
+    // ตรวจสอบว่าเขียนไฟล์สำเร็จจริง ไม่ใช่แค่ไม่ throw
+    if (!fs.existsSync(file)) throw new Error('เขียนไฟล์แล้วแต่ไม่พบไฟล์: ' + file);
     return { key, value };
   } catch (err) {
     console.error('storage:set failed', err);
@@ -91,7 +94,8 @@ function createWindow() {
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
-      nodeIntegration: false
+      nodeIntegration: false,
+      sandbox: false
     }
   });
   win.loadFile('index.html');
