@@ -1,12 +1,60 @@
 {
-  "name": "jigsaw-cpp-builder",
+  "name": "robot-by-tat",
+  "productName": "Robot By TAT",
   "version": "1.0.0",
   "description": "ต่อจิ๊กซอสร้างโค้ด C++ แล้วบันทึกไฟล์ลงเครื่องจริง",
   "main": "main.js",
   "scripts": {
-    "start": "electron ."
+    "start": "electron .",
+    "dist": "electron-builder",
+    "dist:win": "electron-builder --win"
   },
   "devDependencies": {
-    "electron": "^31.0.0"
+    "electron": "^31.0.0",
+    "electron-builder": "^24.13.3"
+  },
+  "build": {
+    "appId": "com.robotbytat.app",
+    "productName": "Robot By TAT",
+    "copyright": "Copyright © Robot By TAT",
+    "files": [
+      "**/*",
+      "!build/*.psd"
+    ],
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "win": {
+      "icon": "build/icon.ico",
+      "target": [
+        { "target": "nsis", "arch": ["x64"] }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "allowElevation": true,
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "installerHeaderIcon": "build/icon.ico",
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Robot By TAT",
+      "menuCategory": true,
+      "runAfterFinish": true,
+      "deleteAppDataOnUninstall": false,
+      "displayLanguageSelector": false,
+      "language": "1054"
+    },
+    "mac": {
+      "icon": "build/icon.png",
+      "target": ["dmg"]
+    },
+    "linux": {
+      "icon": "build/icon.png",
+      "target": ["AppImage"]
+    }
   }
 }

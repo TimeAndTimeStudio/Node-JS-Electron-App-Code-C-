@@ -1,6 +1,29 @@
 const { app, BrowserWindow, ipcMain, dialog, shell, Menu } = require('electron');
 const path = require('path');
 const fs = require('fs');
+const https = require('https');
+const { spawn, execFile } = require('child_process');
+
+app.setName('Robot By TAT');
+
+// ---- แก้ปัญหา "Unable to move the cache: Access is denied" บน Windows ----
+// สาเหตุหลักมักเกิดจากเปิดแอปพร้อมกันหลายอินสแตนซ์ ทำให้แย่งกันล็อกโฟลเดอร์ cache เดียวกัน
+// จึงบังคับให้เปิดได้ครั้งละ 1 อินสแตนซ์ (ถ้าเปิดซ้ำจะสลับไปโฟกัสหน้าต่างเดิมแทน)
+const gotSingleInstanceLock = app.requestSingleInstanceLock();
+if (!gotSingleInstanceLock) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    const win = BrowserWindow.getAllWindows()[0];
+    if (win) {
+      if (win.isMinimized()) win.restore();
+      win.focus();
+    }
+  });
+}
+
+// ลดโอกาสเกิด error จาก GPU shader disk cache บนเครื่องที่ไดรฟ์ระบบมีปัญหาสิทธิ์/พื้นที่เขียนไฟล์
+app.commandLine.appendSwitch('disable-gpu-shader-disk-cache');
 
 // โฟลเดอร์เก็บไฟล์โปรเจกต์ทั้งหมด (ไฟล์จริงบนเครื่อง ไม่ใช่ localStorage)
 // ใช้โฟลเดอร์ Documents แทน userData/AppData เพราะ AppData ถูกซ่อนลึกมาก
@@ -12,7 +35,7 @@ function getStoreDir() {
   } catch (e) {
     base = app.getPath('userData'); // เผื่อบางเครื่องไม่มี Documents (เช่นบาง Linux)
   }
-  const dir = path.join(base, 'JigsawCppProjects');
+  const dir = path.join(base, 'Robot By TAT');
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
   return dir;
 }
@@ -122,6 +145,443 @@ ipcMain.handle('file:saveCpp', async (event, content, suggestedName) => {
   return res.filePath;
 });
 
+// ---- เปิด dialog ให้ผู้ใช้เลือกที่บันทึกไฟล์ .ino (Arduino sketch) ลงเครื่องโดยตรง ----
+// Arduino ต้องการให้ไฟล์ .ino อยู่ในโฟลเดอร์ที่ชื่อ "ตรงกัน" กับชื่อไฟล์เป๊ะๆ
+// (เช่น MySketch/MySketch.ino) ไม่งั้น arduino-cli / Arduino IDE จะคอมไพล์ไม่ได้
+// จึงต้องสร้างโฟลเดอร์ sketch ให้อัตโนมัติ ผู้ใช้แค่เลือกตำแหน่ง/ตั้งชื่อไฟล์ตามปกติ
+ipcMain.handle('file:saveIno', async (event, content, suggestedName) => {
+  const win = BrowserWindow.fromWebContents(event.sender);
+  const res = await dialog.showSaveDialog(win, {
+    title: 'บันทึกไฟล์ Arduino (.ino)',
+    defaultPath: suggestedName || 'sketch.ino',
+    filters: [{ name: 'Arduino Sketch', extensions: ['ino'] }]
+  });
+  if (res.canceled || !res.filePath) return null;
+  try {
+    let filePath = res.filePath;
+    if (!filePath.toLowerCase().endsWith('.ino')) filePath += '.ino';
+    const dir = path.dirname(filePath);
+    const baseName = (path.basename(filePath, '.ino').replace(/[^a-zA-Z0-9_]/g, '_')) || 'sketch';
+    // ถ้าผู้ใช้เลือกโฟลเดอร์ที่ชื่อไม่ตรงกับไฟล์อยู่แล้ว ให้สร้างโฟลเดอร์ย่อยชื่อตรงให้เอง
+    const sketchDir = path.basename(dir) === baseName ? dir : path.join(dir, baseName);
+    if (!fs.existsSync(sketchDir)) fs.mkdirSync(sketchDir, { recursive: true });
+    const finalPath = path.join(sketchDir, baseName + '.ino');
+    fs.writeFileSync(finalPath, content, 'utf-8');
+    return { filePath: finalPath, sketchDir };
+  } catch (err) {
+    console.error('file:saveIno failed', err);
+    return { error: err.message };
+  }
+});
+
+// ---- Arduino CLI ----
+// รองรับ 2 โหมด: ใช้ arduino-cli ที่ติดตั้งไว้แล้วใน PATH ของเครื่อง
+// หรือดาวน์โหลด/ติดตั้งอัตโนมัติจาก GitHub Releases ของ arduino/arduino-cli มาเก็บไว้ในโฟลเดอร์ของแอปเอง
+// อ้างอิง: https://github.com/arduino/arduino-cli/releases
+
+// URL รายการ Additional Boards Manager สำหรับ Friend Robot (บอร์ด Nano/Pro/Hifi และหุ่นยนต์ Racer X)
+const FRIEND_ROBOT_BOARD_URLS = [
+  'https://dl.espressif.com/dl/package_esp32_index.json',
+  'https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json',
+  'https://raw.githubusercontent.com/friend-anupong/FRIENDROBOT_LIBRARY/main/package_FriendRobot_AVR_index.json',
+  'https://raw.githubusercontent.com/friend-anupong/FRIENDROBOT_LIBRARY/main/package_FriendRobot_ESP32_index.json',
+  'https://raw.githubusercontent.com/friend-anupong/FRIENDROBOT_LIBRARY/refs/heads/main/package_FriendRobot_RP_index.json'
+].join(',');
+
+function binDir() {
+  return path.join(app.getPath('userData'), 'arduino-cli-bin');
+}
+function binName() {
+  return process.platform === 'win32' ? 'arduino-cli.exe' : 'arduino-cli';
+}
+// หาไบนารีที่แอปดาวน์โหลดมาเองก่อน ถ้าไม่มีค่อย fallback ไปใช้ตัวที่อยู่ใน PATH ของระบบ
+function getBundledCliPath() {
+  const p = path.join(binDir(), binName());
+  return fs.existsSync(p) ? p : null;
+}
+// ใช้เฉพาะ arduino-cli ที่แอปดาวน์โหลด/ติดตั้งไว้เองในโฟลเดอร์ของแอปเท่านั้น
+// ไม่ fallback ไปเรียกตัวที่อาจติดตั้งอยู่ในเครื่อง/PATH ของระบบ เพื่อกันปัญหาเวอร์ชันไม่ตรงกัน
+function getCliCommand() {
+  return getBundledCliPath();
+}
+
+function runCli(args) {
+  return new Promise((resolve) => {
+    const cmd = getCliCommand();
+    if (!cmd) {
+      resolve({ error: { code: 'ENOENT', message: 'ยังไม่ได้ติดตั้ง arduino-cli ในแอป' }, stdout: '', stderr: '' });
+      return;
+    }
+    execFile(cmd, args, { maxBuffer: 20 * 1024 * 1024 }, (error, stdout, stderr) => {
+      resolve({ error, stdout: stdout || '', stderr: stderr || '' });
+    });
+  });
+}
+
+// เช็คแค่ว่าแอปติดตั้ง arduino-cli ไว้ในโฟลเดอร์ของแอปเองแล้วหรือยัง (ไม่รันคำสั่งไปเช็คในเครื่อง/PATH ของระบบ)
+ipcMain.handle('arduino:checkCli', async () => {
+  const bundled = getBundledCliPath();
+  if (!bundled) {
+    return {
+      installed: false,
+      error: 'ยังไม่ได้ติดตั้ง arduino-cli กดปุ่ม "ติดตั้ง arduino-cli อัตโนมัติ" เพื่อดาวน์โหลดให้อัตโนมัติ'
+    };
+  }
+  const { error, stdout } = await runCli(['version']);
+  if (error) {
+    return { installed: false, error: 'พบไฟล์ arduino-cli แต่รันไม่ได้: ' + error.message };
+  }
+  return { installed: true, version: stdout.trim(), path: bundled };
+});
+
+// ---- ดาวน์โหลด/ติดตั้ง arduino-cli อัตโนมัติจาก GitHub Releases ----
+function getPlatformAssetKey() {
+  const plat = process.platform;
+  const arch = process.arch;
+  if (plat === 'win32') {
+    return { osPart: 'Windows', archPart: arch === 'arm64' ? 'ARM64' : (arch === 'ia32' ? '32bit' : '64bit'), ext: '.zip' };
+  }
+  if (plat === 'darwin') {
+    return { osPart: 'macOS', archPart: arch === 'arm64' ? 'ARM64' : '64bit', ext: '.tar.gz' };
+  }
+  let archPart = '64bit';
+  if (arch === 'arm64') archPart = 'ARM64';
+  else if (arch === 'arm') archPart = 'ARMv7';
+  else if (arch === 'ia32') archPart = '32bit';
+  return { osPart: 'Linux', archPart, ext: '.tar.gz' };
+}
+
+function httpsGetJson(url, redirects) {
+  redirects = redirects || 0;
+  return new Promise((resolve, reject) => {
+    if (redirects > 5) { reject(new Error('เจอ redirect มากเกินไป')); return; }
+    https.get(url, { headers: { 'User-Agent': 'jigsaw-cpp-builder', 'Accept': 'application/vnd.github+json' } }, (res) => {
+      if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+        res.resume();
+        resolve(httpsGetJson(res.headers.location, redirects + 1));
+        return;
+      }
+      if (res.statusCode !== 200) { reject(new Error('GitHub API ตอบกลับสถานะ ' + res.statusCode)); return; }
+      let data = '';
+      res.on('data', c => data += c);
+      res.on('end', () => {
+        try { resolve(JSON.parse(data)); } catch (e) { reject(e); }
+      });
+    }).on('error', reject);
+  });
+}
+
+function downloadFile(url, destPath, onProgress, redirects) {
+  redirects = redirects || 0;
+  return new Promise((resolve, reject) => {
+    if (redirects > 5) { reject(new Error('เจอ redirect มากเกินไป')); return; }
+    https.get(url, { headers: { 'User-Agent': 'jigsaw-cpp-builder' } }, (res) => {
+      if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+        res.resume();
+        downloadFile(res.headers.location, destPath, onProgress, redirects + 1).then(resolve, reject);
+        return;
+      }
+      if (res.statusCode !== 200) { reject(new Error('ดาวน์โหลดล้มเหลว สถานะ ' + res.statusCode)); return; }
+      const total = parseInt(res.headers['content-length'] || '0', 10);
+      let received = 0;
+      const file = fs.createWriteStream(destPath);
+      res.on('data', chunk => {
+        received += chunk.length;
+        if (onProgress && total) onProgress(received, total);
+      });
+      res.pipe(file);
+      file.on('finish', () => file.close(() => resolve()));
+      file.on('error', reject);
+    }).on('error', reject);
+  });
+}
+
+// ค้นหาไฟล์ arduino-cli ที่แตกออกมา (อาจอยู่ในโฟลเดอร์ย่อย ขึ้นกับรูปแบบไฟล์ archive)
+function findExtractedBinary(dir) {
+  const wanted = binName().toLowerCase();
+  const stack = [dir];
+  while (stack.length) {
+    const cur = stack.pop();
+    let entries;
+    try { entries = fs.readdirSync(cur, { withFileTypes: true }); } catch (e) { continue; }
+    for (const ent of entries) {
+      const full = path.join(cur, ent.name);
+      if (ent.isDirectory()) stack.push(full);
+      else if (ent.name.toLowerCase() === wanted) return full;
+    }
+  }
+  return null;
+}
+
+async function installCliInternal(send) {
+  try {
+    if (getBundledCliPath()) {
+      send('พบ arduino-cli ที่ติดตั้งไว้แล้วในแอป');
+      return { success: true, path: getBundledCliPath() };
+    }
+    send('> กำลังตรวจสอบเวอร์ชันล่าสุดของ arduino-cli จาก GitHub Releases (ไม่รวม pre-release)...');
+    const releases = await httpsGetJson('https://api.github.com/repos/arduino/arduino-cli/releases?per_page=15');
+    const release = (Array.isArray(releases) ? releases : []).find(r => !r.prerelease && !r.draft);
+    if (!release) {
+      const msg = 'ไม่พบ release เวอร์ชันปกติ (non pre-release) ของ arduino-cli';
+      send(msg);
+      return { success: false, error: msg };
+    }
+    const { osPart, archPart, ext } = getPlatformAssetKey();
+    const asset = (release.assets || []).find(a => a.name.includes(osPart) && a.name.includes(archPart) && a.name.endsWith(ext));
+    if (!asset) {
+      const msg = `ไม่พบไฟล์ติดตั้งที่ตรงกับเครื่องนี้ (${osPart} ${archPart}) ในหน้า Releases`;
+      send(msg);
+      return { success: false, error: msg };
+    }
+    send(`> พบไฟล์ ${asset.name} (เวอร์ชัน ${release.tag_name})`);
+    const dir = binDir();
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+    const archivePath = path.join(dir, asset.name);
+    send('> กำลังดาวน์โหลด...');
+    let lastPct = -1;
+    await downloadFile(asset.browser_download_url, archivePath, (rec, total) => {
+      const pct = Math.round(rec / total * 100);
+      if (pct !== lastPct) { lastPct = pct; send('> ดาวน์โหลด ' + pct + '%'); }
+    });
+    send('> แตกไฟล์ (ต้องมีคำสั่ง tar ในระบบ)...');
+    await new Promise((resolve, reject) => {
+      const proc = spawn('tar', ['-xf', archivePath, '-C', dir]);
+      proc.on('error', reject);
+      proc.on('close', code => code === 0 ? resolve() : reject(new Error('แตกไฟล์ไม่สำเร็จ (exit code ' + code + ')')));
+    });
+    try { fs.unlinkSync(archivePath); } catch (e) {}
+    let binPath = path.join(dir, binName());
+    if (!fs.existsSync(binPath)) binPath = findExtractedBinary(dir);
+    if (!binPath || !fs.existsSync(binPath)) throw new Error('แตกไฟล์แล้วแต่ไม่พบไบนารี arduino-cli');
+    // ถ้าไบนารีอยู่ในโฟลเดอร์ย่อย ให้ย้ายมาไว้ตำแหน่งมาตรฐาน
+    const targetPath = path.join(dir, binName());
+    if (binPath !== targetPath) fs.renameSync(binPath, targetPath);
+    if (process.platform !== 'win32') fs.chmodSync(targetPath, 0o755);
+    send('> ติดตั้ง arduino-cli สำเร็จ (' + targetPath + ')');
+    return { success: true, path: targetPath };
+  } catch (err) {
+    send('เกิดข้อผิดพลาดระหว่างติดตั้ง: ' + err.message);
+    return { success: false, error: err.message };
+  }
+}
+
+ipcMain.handle('arduino:installCli', async (event) => {
+  const win = BrowserWindow.fromWebContents(event.sender);
+  const send = (line) => { try { win.webContents.send('arduino:installLog', String(line)); } catch (e) {} };
+  return installCliInternal(send);
+});
+
+// ---- ติดตั้งไลบรารี/บอร์ด Friend Robot อัตโนมัติ ----
+// เทียบเท่าขั้นตอนใน Arduino IDE: File > Preferences > Additional Boards Manager URLs
+// แล้วไปที่ Tools > Board > Boards Manager ค้นหา "friend robot" แล้วกด Install ทั้ง 3 รายการ
+ipcMain.handle('arduino:installFriendRobot', async (event) => {
+  const win = BrowserWindow.fromWebContents(event.sender);
+  const send = (line) => { try { win.webContents.send('arduino:installLog', String(line)); } catch (e) {} };
+  try {
+    send('> เพิ่ม Additional Boards Manager URLs และอัปเดตดัชนีบอร์ด...');
+    const upd = await runCli(['core', 'update-index', '--additional-urls', FRIEND_ROBOT_BOARD_URLS]);
+    if (upd.stdout) send(upd.stdout.trim());
+    if (upd.error) {
+      const msg = upd.stderr || upd.error.message;
+      send('อัปเดตดัชนีล้มเหลว: ' + msg);
+      return { success: false, error: msg };
+    }
+
+    send('> ค้นหาแพ็กเกจบอร์ด "Friend Robot"...');
+    const searchRes = await runCli(['core', 'search', 'friend', '--additional-urls', FRIEND_ROBOT_BOARD_URLS, '--format', 'json']);
+    if (searchRes.error) {
+      const msg = searchRes.stderr || searchRes.error.message;
+      send('ค้นหาล้มเหลว: ' + msg);
+      return { success: false, error: msg };
+    }
+    let platforms = [];
+    try {
+      const parsed = JSON.parse(searchRes.stdout || '{}');
+      platforms = parsed.platforms || (Array.isArray(parsed) ? parsed : []);
+    } catch (e) {
+      send('อ่านผลการค้นหาไม่สำเร็จ: ' + e.message);
+      return { success: false, error: e.message };
+    }
+    const targets = platforms.filter(p => /friend/i.test(p.id || '') || /friend/i.test((p.name || p.releases && '') || ''));
+    if (targets.length === 0) {
+      const msg = 'ไม่พบแพ็กเกจ Friend Robot จาก Boards Manager URLs ที่กำหนด — ตรวจสอบการเชื่อมต่ออินเทอร์เน็ตหรือ URL อีกครั้ง';
+      send(msg);
+      return { success: false, error: msg };
+    }
+    send('> พบ ' + targets.length + ' แพ็กเกจ: ' + targets.map(t => t.id).join(', '));
+
+    const installedIds = [];
+    for (const t of targets) {
+      send('> กำลังติดตั้ง ' + t.id + ' ...');
+      const ok = await new Promise((resolve) => {
+        const proc = spawn(getCliCommand(), ['core', 'install', t.id, '--additional-urls', FRIEND_ROBOT_BOARD_URLS]);
+        proc.stdout.on('data', d => send(d.toString()));
+        proc.stderr.on('data', d => send(d.toString()));
+        proc.on('error', err => { send('เกิดข้อผิดพลาด: ' + err.message); resolve(false); });
+        proc.on('close', code => {
+          send(code === 0 ? ('> ติดตั้ง ' + t.id + ' สำเร็จ') : ('> ติดตั้ง ' + t.id + ' ไม่สำเร็จ (exit code ' + code + ')'));
+          resolve(code === 0);
+        });
+      });
+      if (ok) installedIds.push(t.id);
+    }
+
+    // ไลบรารี Servo จำเป็นสำหรับหุ่นยนต์/บอร์ด Friend Robot ที่ควบคุมมอเตอร์เซอร์โว ติดตั้งมาให้ด้วย
+    send('> กำลังติดตั้งไลบรารี Servo ...');
+    const libRes = await new Promise((resolve) => {
+      const proc = spawn(getCliCommand(), ['lib', 'install', 'Servo']);
+      proc.stdout.on('data', d => send(d.toString()));
+      proc.stderr.on('data', d => send(d.toString()));
+      proc.on('error', err => { send('เกิดข้อผิดพลาด: ' + err.message); resolve(false); });
+      proc.on('close', code => {
+        send(code === 0 ? '> ติดตั้งไลบรารี Servo สำเร็จ' : ('> ติดตั้งไลบรารี Servo ไม่สำเร็จ (exit code ' + code + ')'));
+        resolve(code === 0);
+      });
+    });
+
+    // ดึงรายชื่อบอร์ดทั้งหมดที่มีในแพ็กเกจ Friend Robot ที่เพิ่งติดตั้ง เพื่อโชว์ในหน้าแอป
+    send('> กำลังดึงรายชื่อบอร์ดของ Friend Robot ...');
+    let boards = [];
+    const listRes = await runCli(['board', 'listall', '--additional-urls', FRIEND_ROBOT_BOARD_URLS, '--format', 'json']);
+    if (!listRes.error) {
+      try {
+        const parsed = JSON.parse(listRes.stdout || '{}');
+        const allBoards = parsed.boards || (Array.isArray(parsed) ? parsed : []);
+        boards = allBoards
+          .filter(b => installedIds.some(id => (b.fqbn || '').startsWith(id + ':')))
+          .map(b => ({ fqbn: b.fqbn, name: b.name }));
+        if (boards.length) {
+          send('> พบบอร์ด Friend Robot ทั้งหมด ' + boards.length + ' รุ่น:');
+          boards.forEach(b => send('   • ' + b.name + '  (' + b.fqbn + ')'));
+        } else {
+          send('> ไม่พบรายชื่อบอร์ดจาก board listall (อาจต้องเลือก FQBN ด้วยตนเอง)');
+        }
+      } catch (e) {
+        send('อ่านรายชื่อบอร์ดไม่สำเร็จ: ' + e.message);
+      }
+    } else {
+      send('ดึงรายชื่อบอร์ดไม่สำเร็จ: ' + (listRes.stderr || (listRes.error && listRes.error.message)));
+    }
+
+    const success = installedIds.length === targets.length;
+    send(success ? '> ติดตั้งไลบรารี Friend Robot ครบทุกแพ็กเกจแล้ว' : ('> ติดตั้งสำเร็จบางส่วน: ' + installedIds.join(', ')));
+    return { success, installed: installedIds, total: targets.map(t => t.id), servoInstalled: libRes, boards };
+  } catch (err) {
+    send('เกิดข้อผิดพลาด: ' + err.message);
+    return { success: false, error: err.message };
+  }
+});
+
+// ดึงรายการบอร์ด/พอร์ตที่เสียบอยู่ตอนนี้ (arduino-cli board list)
+ipcMain.handle('arduino:listBoards', async () => {
+  const { error, stdout, stderr } = await runCli(['board', 'list', '--format', 'json']);
+  if (error) {
+    return {
+      error: error.code === 'ENOENT'
+        ? 'ไม่พบ arduino-cli กดปุ่ม "ติดตั้ง arduino-cli อัตโนมัติ" ก่อน'
+        : (stderr || error.message)
+    };
+  }
+  try {
+    const data = JSON.parse(stdout || '[]');
+    const ports = data.detected_ports || (Array.isArray(data) ? data : []);
+    const boards = ports.map(p => ({
+      port: (p.port && p.port.address) || p.address || '',
+      protocol: (p.port && p.port.protocol) || p.protocol || '',
+      fqbn: (p.matching_boards && p.matching_boards[0] && p.matching_boards[0].fqbn) || '',
+      name: (p.matching_boards && p.matching_boards[0] && p.matching_boards[0].name) || 'ไม่ทราบชื่อบอร์ด'
+    })).filter(b => b.port);
+    return { boards };
+  } catch (e) {
+    return { error: 'อ่านผลลัพธ์จาก arduino-cli ไม่สำเร็จ: ' + e.message };
+  }
+});
+
+// ---- เปิด dialog ให้ผู้ใช้เลือก "โฟลเดอร์โปรเจกต์" (sketch folder) ที่มีอยู่แล้วบนเครื่อง ----
+// ใช้ตอนอัปโหลด: ผู้ใช้เลือกโฟลเดอร์ที่มีไฟล์ .ino อยู่ข้างในโดยตรง (ไม่ใช่โค้ดจากแคนวาส)
+ipcMain.handle('file:selectSketchFolder', async (event) => {
+  const win = BrowserWindow.fromWebContents(event.sender);
+  const res = await dialog.showOpenDialog(win, {
+    title: 'เลือกโฟลเดอร์โปรเจกต์ Arduino (ต้องมีไฟล์ .ino อยู่ข้างใน)',
+    properties: ['openDirectory']
+  });
+  if (res.canceled || !res.filePaths || !res.filePaths[0]) return null;
+  const dir = res.filePaths[0];
+  try {
+    const inoFile = fs.readdirSync(dir).find(f => f.toLowerCase().endsWith('.ino'));
+    if (!inoFile) {
+      return { error: 'ไม่พบไฟล์ .ino ในโฟลเดอร์นี้ — โฟลเดอร์ Arduino sketch ต้องมีไฟล์ .ino ชื่อเดียวกับโฟลเดอร์อยู่ข้างใน' };
+    }
+    return { sketchDir: dir, inoFile: path.join(dir, inoFile) };
+  } catch (err) {
+    return { error: err.message };
+  }
+});
+
+// คอมไพล์ + อัปโหลดไปยังบอร์ด Arduino ที่เลือก
+// ถ้าผู้ใช้เลือกโฟลเดอร์โปรเจกต์เอง (sketchDir) จะใช้ไฟล์ .ino ในโฟลเดอร์นั้นตรงๆ
+// ถ้าไม่ได้เลือก จะ fallback ไปใช้โค้ดที่ประกอบอยู่บนแคนวาสตอนนั้น แล้วเขียนเป็น sketch ชั่วคราวแทน
+// ส่ง log แบบสดๆ กลับไปที่ renderer ผ่าน event 'arduino:log'
+ipcMain.handle('arduino:upload', async (event, opts) => {
+  const win = BrowserWindow.fromWebContents(event.sender);
+  const send = (line) => { try { win.webContents.send('arduino:log', String(line)); } catch (e) {} };
+  const { code, name, fqbn, port, sketchDir: chosenSketchDir } = opts || {};
+  if (!fqbn) return { success: false, error: 'กรุณาเลือก/กรอกบอร์ด (FQBN) ก่อน' };
+  if (!port) return { success: false, error: 'กรุณาเลือกพอร์ตก่อน' };
+  if (!getCliCommand()) return { success: false, error: 'ยังไม่ได้ติดตั้ง arduino-cli กรุณากดปุ่ม "ติดตั้ง arduino-cli อัตโนมัติ" ก่อน' };
+  try {
+    let sketchDir;
+    if (chosenSketchDir) {
+      if (!fs.existsSync(chosenSketchDir)) {
+        send('ไม่พบโฟลเดอร์ที่เลือก: ' + chosenSketchDir);
+        return { success: false, error: 'ไม่พบโฟลเดอร์ที่เลือก' };
+      }
+      sketchDir = chosenSketchDir;
+      send(`> ใช้โปรเจกต์จากโฟลเดอร์ที่เลือก: ${sketchDir}`);
+    } else {
+      const baseName = ((name || 'sketch').replace(/[^a-zA-Z0-9_]/g, '_')) || 'sketch';
+      sketchDir = path.join(app.getPath('temp'), 'jigsaw-cpp-arduino', baseName);
+      if (!fs.existsSync(sketchDir)) fs.mkdirSync(sketchDir, { recursive: true });
+      const sketchFile = path.join(sketchDir, baseName + '.ino');
+      fs.writeFileSync(sketchFile, code || '', 'utf-8');
+      send(`> ไม่ได้เลือกโฟลเดอร์ ใช้โค้ดปัจจุบันบนแคนวาสแทน — เตรียม sketch ที่ ${sketchDir}`);
+    }
+
+    send(`> คอมไพล์และอัปโหลดไปยังบอร์ด ${fqbn} ที่พอร์ต ${port} ...`);
+
+    const success = await new Promise((resolve) => {
+      let proc;
+      try {
+        proc = spawn(getCliCommand(), ['compile', '--upload', '-b', fqbn, '-p', port, sketchDir, '--additional-urls', FRIEND_ROBOT_BOARD_URLS]);
+      } catch (e) {
+        send('เกิดข้อผิดพลาด: ' + e.message);
+        resolve(false);
+        return;
+      }
+      proc.stdout.on('data', d => send(d.toString()));
+      proc.stderr.on('data', d => send(d.toString()));
+      proc.on('error', (err) => {
+        if (err.code === 'ENOENT') {
+          send('ไม่พบ arduino-cli ในเครื่อง กดปุ่ม "ติดตั้ง arduino-cli อัตโนมัติ" ก่อน');
+        } else {
+          send('เกิดข้อผิดพลาด: ' + err.message);
+        }
+        resolve(false);
+      });
+      proc.on('close', (exitCode) => {
+        send(exitCode === 0 ? '> อัปโหลดสำเร็จ' : `> อัปโหลดไม่สำเร็จ (exit code ${exitCode})`);
+        resolve(exitCode === 0);
+      });
+    });
+
+    return { success, sketchDir };
+  } catch (err) {
+    send('เกิดข้อผิดพลาด: ' + err.message);
+    return { success: false, error: err.message };
+  }
+});
+
 // เปิดโฟลเดอร์ที่เก็บโปรเจกต์ทั้งหมด (ให้ผู้ใช้เห็นไฟล์จริงบนเครื่อง)
 ipcMain.handle('file:openStoreFolder', async () => {
   const dir = getStoreDir();
@@ -152,6 +612,8 @@ function createWindow() {
     height: 920,
     backgroundColor: '#14161b',
     fullscreenable: true,
+    title: 'Robot By TAT',
+    icon: path.join(__dirname, 'build', 'icon.png'),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -177,6 +639,7 @@ function createWindow() {
 }
 
 app.whenReady().then(() => {
+  if (!gotSingleInstanceLock) return;
   Menu.setApplicationMenu(null); // ปิดเมนูบาร์ File/Edit/View... มุมบนของโปรแกรม
   createWindow();
 });

@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>ต่อจิ๊กซอ → C++</title>
+<title>Robot By TAT</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Noto+Sans+Thai:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
@@ -327,7 +327,7 @@
 <body>
 
 <header>
-  <div class="logo"><div class="logo-piece"></div>ต่อจิ๊กซอ → C++</div>
+  <div class="logo"><div class="logo-piece"></div>Robot By TAT</div>
   <div class="sub" id="projName">โปรเจกต์ไม่มีชื่อ</div>
   <div class="spacer"></div>
   <button class="hbtn" id="btnNew">โปรเจกต์ใหม่</button>
@@ -335,6 +335,8 @@
   <button class="hbtn" id="btnTogglePreview">พรีวิวโค้ด</button>
   <button class="hbtn" id="btnToggleFullscreen">เต็มจอ</button>
   <button class="hbtn primary" id="btnExport">Export C++ (คัดลอก)</button>
+  <button class="hbtn" id="btnExportIno">Export .ino</button>
+  <button class="hbtn" id="btnArduinoUpload">อัปโหลดไป Arduino</button>
 </header>
 
 <div class="ide-layout">
@@ -398,6 +400,70 @@
     <div class="modal-actions">
       <button class="hbtn" id="cancelSaveBtn">ยกเลิก</button>
       <button class="hbtn primary" id="confirmSaveBtn">บันทึก</button>
+    </div>
+  </div>
+</div>
+
+<!-- arduino upload modal -->
+<div class="modal-bg" id="arduinoModal">
+  <div class="modal" style="width:min(560px,100%);">
+    <h3>อัปโหลดโค้ดไปยัง Arduino</h3>
+    <div style="font-size:11.5px; color:var(--text-dim); margin-bottom:10px; line-height:1.6;">
+      ไม่ต้องติดตั้ง arduino-cli เองก็ได้ — กดปุ่มด้านล่างให้แอปดาวน์โหลดให้อัตโนมัติจาก
+      <span style="word-break:break-all;">GitHub Releases (arduino/arduino-cli)</span>
+    </div>
+
+    <div style="display:flex; gap:8px; margin-bottom:10px; flex-wrap:wrap;">
+      <button class="hbtn" id="installCliBtn" type="button">ติดตั้ง arduino-cli อัตโนมัติ</button>
+      <button class="hbtn" id="installFriendRobotBtn" type="button">ติดตั้งไลบรารี Friend Robot อัตโนมัติ</button>
+    </div>
+    <div style="font-size:11px; color:var(--text-dim); margin-bottom:14px; line-height:1.6;">
+      ปุ่ม "ติดตั้งไลบรารี Friend Robot" จะเพิ่ม Additional Boards Manager URLs และติดตั้งแพ็กเกจบอร์ดสำหรับ
+      Friend Robot (Model Nano / Pro / Hifi และ Racer X) ให้อัตโนมัติ เทียบเท่าขั้นตอน
+      Tools &gt; Board &gt; Boards Manager &gt; ค้นหา "friend robot" &gt; Install ใน Arduino IDE
+      — ถ้าเครื่องยังไม่พบ Serial ports ให้ติดตั้งไดรเวอร์ CH341SER เพิ่มเติม
+      (<a href="https://drive.google.com/file/d/1nBwHYM5dHMhE5ShJrdKGjFNc8D2rJGnw/view?usp=sharing" target="_blank" style="color:var(--brass);">ดาวน์โหลด</a> ·
+      <a href="https://www.youtube.com/watch?v=pE57rm3dIFI" target="_blank" style="color:var(--brass);">วิธีติดตั้ง</a>)
+    </div>
+
+    <div style="margin-bottom:10px;">
+      <label style="font-size:11.5px; color:var(--text-dim); display:block; margin-bottom:4px;">โปรเจกต์ที่จะอัปโหลด</label>
+      <div style="display:flex; gap:6px;">
+        <button class="hbtn" id="arduinoSelectFolderBtn" type="button" style="flex:none;">เลือกโฟลเดอร์โปรเจกต์...</button>
+        <div id="arduinoSketchPathLabel" style="flex:1; font-size:11.5px; color:var(--text-dim); align-self:center; word-break:break-all;">
+          ยังไม่ได้เลือก — จะใช้โค้ดปัจจุบันบนแคนวาสแทน
+        </div>
+        <button class="hbtn" id="arduinoClearFolderBtn" type="button" style="display:none;">ล้าง</button>
+      </div>
+    </div>
+
+    <div style="margin-bottom:10px;">
+      <label style="font-size:11.5px; color:var(--text-dim); display:block; margin-bottom:4px;">บอร์ด (FQBN)</label>
+      <div style="display:flex; gap:6px; margin-bottom:6px;">
+        <select class="txt" id="arduinoFqbnSelect" style="flex:1;">
+          <option value="" disabled selected>-- ยังไม่มีบอร์ด กดปุ่ม "เพิ่มชื่อบอร์ด" หรือติดตั้ง Friend Robot ก่อน --</option>
+          <option value="__custom__">กำหนดเอง... (กรอก FQBN เอง)</option>
+        </select>
+        <button class="hbtn" id="arduinoAddBoardBtn" type="button" style="flex:none;">เพิ่มชื่อบอร์ด</button>
+      </div>
+      <input class="prompt-input" id="arduinoFqbnCustom" placeholder="เช่น FriendRobot:avr:nano" style="display:none;">
+    </div>
+
+    <div style="margin-bottom:10px;">
+      <label style="font-size:11.5px; color:var(--text-dim); display:block; margin-bottom:4px;">พอร์ต</label>
+      <div style="display:flex; gap:6px;">
+        <select class="txt" id="arduinoPortSelect" style="flex:1;">
+          <option value="">-- กดรีเฟรชเพื่อค้นหาบอร์ดที่เสียบอยู่ --</option>
+        </select>
+        <button class="hbtn" id="arduinoRefreshBtn" type="button">รีเฟรช</button>
+      </div>
+    </div>
+
+    <div class="code-box" id="arduinoLog" style="height:170px; overflow:auto; white-space:pre-wrap; font-size:11.5px; margin-bottom:10px;"></div>
+
+    <div class="modal-actions">
+      <button class="hbtn" id="cancelArduinoBtn">ปิด</button>
+      <button class="hbtn primary" id="confirmArduinoBtn">คอมไพล์ + อัปโหลด</button>
     </div>
   </div>
 </div>
@@ -1082,6 +1148,280 @@ function renderPreview(){
 document.getElementById('btnExport').onclick = async ()=>{
   try{ await navigator.clipboard.writeText(generateFullCpp()); showToast('คัดลอกโค้ด C++ แล้ว'); }
   catch(e){ showToast('คัดลอกไม่สำเร็จ'); }
+};
+
+/* ============================= EXPORT .ino ============================= */
+document.getElementById('btnExportIno').onclick = async ()=>{
+  if(!window.nativeFile || !window.nativeFile.saveIno){
+    showToast('ฟีเจอร์นี้ใช้ได้เฉพาะในแอป Electron เท่านั้น');
+    return;
+  }
+  const suggested = (state.name || 'sketch').replace(/[^a-zA-Z0-9_\-ก-๙ ]/g,'_') + '.ino';
+  const res = await window.nativeFile.saveIno(generateFullCpp(), suggested);
+  if(!res){ showToast('ยกเลิก หรือบันทึกไม่สำเร็จ'); return; }
+  if(res.error){ showToast('บันทึกไม่สำเร็จ: ' + res.error); return; }
+  showToast('บันทึกไฟล์ .ino แล้ว: ' + res.filePath);
+};
+
+/* ============================= ARDUINO UPLOAD ============================= */
+function arduinoLog(line){
+  const box = document.getElementById('arduinoLog');
+  box.textContent += (box.textContent ? '\n' : '') + line;
+  box.scrollTop = box.scrollHeight;
+}
+if(window.arduinoAPI && window.arduinoAPI.onLog){
+  window.arduinoAPI.onLog((line)=> arduinoLog(line));
+}
+if(window.arduinoAPI && window.arduinoAPI.onInstallLog){
+  window.arduinoAPI.onInstallLog((line)=> arduinoLog(line));
+}
+
+async function runInstallAction(btnId, actionFn, busyText, idleText){
+  const btn = document.getElementById(btnId);
+  btn.disabled = true;
+  btn.textContent = busyText;
+  try{
+    const res = await actionFn();
+    if(res && res.error) arduinoLog('ผิดพลาด: ' + res.error);
+    showToast(res && res.success ? 'สำเร็จ' : 'ไม่สำเร็จ');
+    return res;
+  } finally {
+    btn.disabled = false;
+    btn.textContent = idleText;
+    refreshArduinoPorts();
+  }
+}
+
+document.getElementById('installCliBtn').onclick = ()=>{
+  if(!window.arduinoAPI || !window.arduinoAPI.installCli){ showToast('ใช้ได้เฉพาะในแอป Electron'); return; }
+  runInstallAction('installCliBtn', window.arduinoAPI.installCli, 'กำลังติดตั้ง...', 'ติดตั้ง arduino-cli อัตโนมัติ');
+};
+document.getElementById('installFriendRobotBtn').onclick = async ()=>{
+  if(!window.arduinoAPI || !window.arduinoAPI.installFriendRobot){ showToast('ใช้ได้เฉพาะในแอป Electron'); return; }
+  const res = await runInstallAction('installFriendRobotBtn', window.arduinoAPI.installFriendRobot, 'กำลังติดตั้ง...', 'ติดตั้งไลบรารี Friend Robot อัตโนมัติ');
+  if(res && res.boards && res.boards.length){
+    populateFriendRobotBoards(res.boards);
+    // เซฟรายชื่อบอร์ด Friend Robot ที่เพิ่งติดตั้งไว้ ให้ยังอยู่ในดรอปดาวน์แม้ปิดแอปแล้วเปิดใหม่
+    saveFriendRobotBoards(res.boards);
+  }
+};
+
+// เซฟรายชื่อบอร์ด Friend Robot + บอร์ดที่เลือกอยู่ ลงไฟล์บนเครื่อง (ผ่าน window.storage)
+function saveFriendRobotBoards(boards){
+  if(!window.storage || !window.storage.set) return;
+  try{
+    window.storage.set('friendRobotBoards', boards);
+    const sel = document.getElementById('arduinoFqbnSelect');
+    const opt = sel.options[sel.selectedIndex];
+    if(opt){ window.storage.set('friendRobotSelectedBoard', { fqbn: opt.value, name: opt.textContent }); }
+  }catch(e){}
+}
+
+// โหลดรายชื่อบอร์ด Friend Robot ที่เคยติดตั้ง/เลือกไว้ + บอร์ดที่เพิ่มเอง กลับมาใส่ในดรอปดาวน์ตอนเปิดแอป/เปิดหน้าต่างอัปโหลด
+async function restoreFriendRobotBoards(){
+  if(!window.storage || !window.storage.get) return;
+  try{
+    const savedBoards = await window.storage.get('friendRobotBoards');
+    if(savedBoards && savedBoards.value && savedBoards.value.length){
+      populateFriendRobotBoards(savedBoards.value);
+    }
+    const savedCustom = await window.storage.get('customBoards');
+    if(savedCustom && savedCustom.value && savedCustom.value.length){
+      populateCustomBoards(savedCustom.value);
+    }
+    const savedSelected = await window.storage.get('friendRobotSelectedBoard');
+    if(savedSelected && savedSelected.value && savedSelected.value.fqbn){
+      const sel = document.getElementById('arduinoFqbnSelect');
+      const exists = Array.from(sel.options).some(o=>o.value===savedSelected.value.fqbn);
+      if(exists){
+        sel.value = savedSelected.value.fqbn;
+        document.getElementById('arduinoFqbnCustom').style.display = 'none';
+      }
+    }
+  }catch(e){}
+}
+
+function populateFriendRobotBoards(boards){
+  const sel = document.getElementById('arduinoFqbnSelect');
+  // ลบกลุ่ม Friend Robot เดิม (ถ้ามีจากการติดตั้งซ้ำ) ก่อนใส่ใหม่
+  const oldGroup = sel.querySelector('optgroup[label="Friend Robot"]');
+  if(oldGroup) oldGroup.remove();
+  const group = document.createElement('optgroup');
+  group.label = 'Friend Robot';
+  boards.forEach(b=>{
+    const opt = document.createElement('option');
+    opt.value = b.fqbn;
+    opt.textContent = `${b.name} (${b.fqbn})`;
+    group.appendChild(opt);
+  });
+  const customOpt = sel.querySelector('option[value="__custom__"]');
+  sel.insertBefore(group, customOpt);
+  if(boards[0]){
+    sel.value = boards[0].fqbn;
+    document.getElementById('arduinoFqbnCustom').style.display = 'none';
+  }
+}
+
+/* ---- ปุ่ม "เพิ่มชื่อบอร์ด": ให้ผู้ใช้พิมพ์ชื่อบอร์ด + FQBN เองแล้วเก็บไว้ในดรอปดาวน์ถาวร ---- */
+document.getElementById('arduinoAddBoardBtn').onclick = async ()=>{
+  const name = (prompt('ตั้งชื่อบอร์ด (เช่น Friend Robot V2)') || '').trim();
+  if(!name) return;
+  const fqbn = (prompt('กรอก FQBN ของบอร์ด (เช่น FriendRobot:avr:nano)') || '').trim();
+  if(!fqbn) return;
+  await addCustomBoard({ name, fqbn });
+};
+
+function populateCustomBoards(boards){
+  const sel = document.getElementById('arduinoFqbnSelect');
+  const oldGroup = sel.querySelector('optgroup[label="เพิ่มเอง"]');
+  if(oldGroup) oldGroup.remove();
+  if(!boards || !boards.length) return;
+  const group = document.createElement('optgroup');
+  group.label = 'เพิ่มเอง';
+  boards.forEach(b=>{
+    const opt = document.createElement('option');
+    opt.value = b.fqbn;
+    opt.textContent = `${b.name} (${b.fqbn})`;
+    group.appendChild(opt);
+  });
+  const customOpt = sel.querySelector('option[value="__custom__"]');
+  sel.insertBefore(group, customOpt);
+}
+
+async function addCustomBoard(board){
+  const sel = document.getElementById('arduinoFqbnSelect');
+  let boards = [];
+  if(window.storage && window.storage.get){
+    try{
+      const saved = await window.storage.get('customBoards');
+      if(saved && saved.value) boards = saved.value;
+    }catch(e){}
+  }
+  boards = boards.filter(b=>b.fqbn !== board.fqbn);
+  boards.push(board);
+  populateCustomBoards(boards);
+  sel.value = board.fqbn;
+  document.getElementById('arduinoFqbnCustom').style.display = 'none';
+  if(window.storage && window.storage.set){
+    try{
+      window.storage.set('customBoards', boards);
+      window.storage.set('friendRobotSelectedBoard', { fqbn: board.fqbn, name: `${board.name} (${board.fqbn})` });
+    }catch(e){}
+  }
+}
+
+async function refreshArduinoPorts(){
+  const sel = document.getElementById('arduinoPortSelect');
+  sel.innerHTML = '<option value="">กำลังค้นหา...</option>';
+  if(!window.arduinoAPI || !window.arduinoAPI.listBoards){
+    sel.innerHTML = '<option value="">ใช้ได้เฉพาะในแอป Electron</option>';
+    return;
+  }
+  const res = await window.arduinoAPI.listBoards();
+  if(res.error){
+    sel.innerHTML = '<option value="">ไม่พบพอร์ต</option>';
+    arduinoLog(res.error);
+    return;
+  }
+  const boards = res.boards || [];
+  if(boards.length === 0){
+    sel.innerHTML = '<option value="">ไม่พบบอร์ดที่เสียบอยู่</option>';
+    return;
+  }
+  sel.innerHTML = boards.map(b=>
+    `<option value="${escapeHtml(b.port)}" data-fqbn="${escapeHtml(b.fqbn||'')}">${escapeHtml(b.port)} — ${escapeHtml(b.name)}</option>`
+  ).join('');
+  // ถ้าตรวจพบ FQBN ของบอร์ดที่เสียบอยู่ ให้เลือกให้อัตโนมัติในดรอปดาวน์บอร์ด
+  const first = boards[0];
+  if(first && first.fqbn){
+    const fqbnSel = document.getElementById('arduinoFqbnSelect');
+    const opt = Array.from(fqbnSel.options).find(o=>o.value===first.fqbn);
+    if(opt){ fqbnSel.value = first.fqbn; document.getElementById('arduinoFqbnCustom').style.display='none'; }
+  }
+}
+
+document.getElementById('arduinoFqbnSelect').addEventListener('change', (e)=>{
+  document.getElementById('arduinoFqbnCustom').style.display = (e.target.value === '__custom__') ? 'block' : 'none';
+  // เซฟชื่อบอร์ดที่เลือกไว้ล่าสุด (รวมกรณีเลือกบอร์ด Friend Robot เอง)
+  if(window.storage && window.storage.set && e.target.value !== '__custom__'){
+    const opt = e.target.options[e.target.selectedIndex];
+    try{ window.storage.set('friendRobotSelectedBoard', { fqbn: opt.value, name: opt.textContent }); }catch(err){}
+  }
+});
+document.getElementById('arduinoRefreshBtn').onclick = refreshArduinoPorts;
+
+document.getElementById('btnArduinoUpload').onclick = async ()=>{
+  document.getElementById('arduinoLog').textContent = '';
+  document.getElementById('arduinoModal').style.display = 'flex';
+  if(window.arduinoAPI && window.arduinoAPI.checkCli){
+    const chk = await window.arduinoAPI.checkCli();
+    if(!chk.installed){ arduinoLog(chk.error || 'ไม่พบ arduino-cli'); }
+    else { arduinoLog('พบ arduino-cli: ' + chk.version); }
+  }
+  await restoreFriendRobotBoards();
+  refreshArduinoPorts();
+};
+document.getElementById('cancelArduinoBtn').onclick = ()=> document.getElementById('arduinoModal').style.display='none';
+document.getElementById('arduinoModal').onclick = (e)=>{ if(e.target.id==='arduinoModal') e.currentTarget.style.display='none'; };
+
+/* ---- เลือกโฟลเดอร์โปรเจกต์ที่มีอยู่แล้วบนเครื่อง เพื่ออัปโหลดจากไฟล์ .ino ตัวนั้นโดยตรง ---- */
+let selectedSketchDir = null;
+function updateSketchPathLabel(){
+  const label = document.getElementById('arduinoSketchPathLabel');
+  const clearBtn = document.getElementById('arduinoClearFolderBtn');
+  if(selectedSketchDir){
+    label.textContent = selectedSketchDir;
+    label.style.color = 'var(--brass)';
+    clearBtn.style.display = 'inline-flex';
+  } else {
+    label.textContent = 'ยังไม่ได้เลือก — จะใช้โค้ดปัจจุบันบนแคนวาสแทน';
+    label.style.color = 'var(--text-dim)';
+    clearBtn.style.display = 'none';
+  }
+}
+document.getElementById('arduinoSelectFolderBtn').onclick = async ()=>{
+  if(!window.nativeFile || !window.nativeFile.selectSketchFolder){
+    showToast('ฟีเจอร์นี้ใช้ได้เฉพาะในแอป Electron เท่านั้น');
+    return;
+  }
+  const res = await window.nativeFile.selectSketchFolder();
+  if(!res) return; // ยกเลิก
+  if(res.error){ arduinoLog('ผิดพลาด: ' + res.error); return; }
+  selectedSketchDir = res.sketchDir;
+  arduinoLog('> เลือกโปรเจกต์: ' + res.inoFile);
+  updateSketchPathLabel();
+};
+document.getElementById('arduinoClearFolderBtn').onclick = ()=>{
+  selectedSketchDir = null;
+  updateSketchPathLabel();
+};
+
+document.getElementById('confirmArduinoBtn').onclick = async ()=>{
+  if(!window.arduinoAPI || !window.arduinoAPI.upload){
+    showToast('ฟีเจอร์นี้ใช้ได้เฉพาะในแอป Electron เท่านั้น');
+    return;
+  }
+  const fqbnSel = document.getElementById('arduinoFqbnSelect');
+  const fqbn = fqbnSel.value === '__custom__'
+    ? document.getElementById('arduinoFqbnCustom').value.trim()
+    : fqbnSel.value;
+  const port = document.getElementById('arduinoPortSelect').value;
+  if(!fqbn){ arduinoLog('กรุณาเลือก/กรอกบอร์ด (FQBN) ก่อน'); return; }
+  if(!port){ arduinoLog('กรุณาเลือกพอร์ตก่อน'); return; }
+
+  const btn = document.getElementById('confirmArduinoBtn');
+  btn.disabled = true;
+  btn.textContent = 'กำลังอัปโหลด...';
+  const res = await window.arduinoAPI.upload({
+    code: generateFullCpp(),
+    name: state.name,
+    fqbn, port,
+    sketchDir: selectedSketchDir || undefined
+  });
+  btn.disabled = false;
+  btn.textContent = 'คอมไพล์ + อัปโหลด';
+  if(res && res.error) arduinoLog('ผิดพลาด: ' + res.error);
+  showToast(res && res.success ? 'อัปโหลดสำเร็จ' : 'อัปโหลดไม่สำเร็จ');
 };
 
 document.getElementById('btnSave').onclick = ()=>{
