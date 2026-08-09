@@ -3,6 +3,7 @@
   "productName": "Robot By TAT",
   "version": "1.0.0",
   "description": "ต่อจิ๊กซอสร้างโค้ด C++ แล้วบันทึกไฟล์ลงเครื่องจริง",
+  "author": "Time And Time Studio",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
