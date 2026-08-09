@@ -72,6 +72,13 @@
   .hbtn:hover{ border-color:var(--brass); color:var(--brass); transform:translateY(-1px); }
   .hbtn.primary{ background:linear-gradient(180deg,#4bd0bd,var(--teal)); color:#0d2420; border:none; font-weight:700;}
   .hbtn.primary:hover{ filter:brightness(1.08); color:#0d2420; transform:translateY(-1px);}
+  .hbtn:disabled, .hbtn.primary:disabled{
+    background:#555a5a; color:#9a9a9a; border-color:#555a5a;
+    cursor:not-allowed; filter:none; transform:none; opacity:0.7;
+  }
+  .hbtn:disabled:hover, .hbtn.primary:disabled:hover{
+    background:#555a5a; color:#9a9a9a; border-color:#555a5a; transform:none; filter:none;
+  }
   .hbtn.small{ padding:6px 10px; font-size:12px;}
 
   /* กิจกรรมบาร์แบบ VSCode: แถบไอคอนแนวตั้งด้านซ้ายสุด สลับแผงในไซด์บาร์ */
@@ -392,6 +399,18 @@
   </div>
 </div>
 
+<!-- confirm modal (แทน window.confirm() แบบ native เพราะบน Electron บางเครื่อง native confirm()
+     ทำให้โฟกัสของหน้าต่างค้าง จน <select> dropdown กดไม่ขึ้นหลังจากปิด dialog) -->
+<div class="modal-bg" id="customConfirmModal" style="z-index:320;">
+  <div class="modal" style="width:min(420px,100%);">
+    <h3 id="customConfirmMsg" style="margin-top:0;"></h3>
+    <div class="modal-actions">
+      <button class="hbtn" id="customConfirmCancelBtn">ยกเลิก</button>
+      <button class="hbtn primary" id="customConfirmOkBtn">ยืนยัน</button>
+    </div>
+  </div>
+</div>
+
 <!-- save modal -->
 <div class="modal-bg" id="saveModal">
   <div class="modal" style="width:min(420px,100%);">
@@ -400,6 +419,22 @@
     <div class="modal-actions">
       <button class="hbtn" id="cancelSaveBtn">ยกเลิก</button>
       <button class="hbtn primary" id="confirmSaveBtn">บันทึก</button>
+    </div>
+  </div>
+</div>
+
+<!-- add custom board modal -->
+<div class="modal-bg" id="addBoardModal" style="z-index:310;">
+  <div class="modal" style="width:min(420px,100%);">
+    <h3>เพิ่มชื่อบอร์ด</h3>
+    <label style="font-size:11.5px; color:var(--text-dim); display:block; margin-bottom:4px;">ชื่อบอร์ด</label>
+    <input class="prompt-input" id="addBoardNameInput" placeholder="เช่น Friend Robot V2" style="margin-bottom:10px;">
+    <label style="font-size:11.5px; color:var(--text-dim); display:block; margin-bottom:4px;">FQBN</label>
+    <input class="prompt-input" id="addBoardFqbnInput" placeholder="เช่น FriendRobot:avr:nano">
+    <div id="addBoardError" style="color:var(--red); font-size:11.5px; margin-top:8px; display:none;"></div>
+    <div class="modal-actions">
+      <button class="hbtn" id="cancelAddBoardBtn">ยกเลิก</button>
+      <button class="hbtn primary" id="confirmAddBoardBtn">เพิ่ม</button>
     </div>
   </div>
 </div>
@@ -415,7 +450,7 @@
 
     <div style="display:flex; gap:8px; margin-bottom:10px; flex-wrap:wrap;">
       <button class="hbtn" id="installCliBtn" type="button">ติดตั้ง arduino-cli อัตโนมัติ</button>
-      <button class="hbtn" id="installFriendRobotBtn" type="button">ติดตั้งไลบรารี Friend Robot อัตโนมัติ</button>
+      <button class="hbtn" id="installFriendRobotBtn" type="button">ติดตั้งไลบรารี Friend Robot อัตโนมัติ (AVR)</button>
     </div>
     <div style="font-size:11px; color:var(--text-dim); margin-bottom:14px; line-height:1.6;">
       ปุ่ม "ติดตั้งไลบรารี Friend Robot" จะเพิ่ม Additional Boards Manager URLs และติดตั้งแพ็กเกจบอร์ดสำหรับ
@@ -440,13 +475,12 @@
     <div style="margin-bottom:10px;">
       <label style="font-size:11.5px; color:var(--text-dim); display:block; margin-bottom:4px;">บอร์ด (FQBN)</label>
       <div style="display:flex; gap:6px; margin-bottom:6px;">
-        <select class="txt" id="arduinoFqbnSelect" style="flex:1;">
-          <option value="" disabled selected>-- ยังไม่มีบอร์ด กดปุ่ม "เพิ่มชื่อบอร์ด" หรือติดตั้ง Friend Robot ก่อน --</option>
-          <option value="__custom__">กำหนดเอง... (กรอก FQBN เอง)</option>
+        <select class="txt" id="arduinoFqbnSelect" style="flex:1; min-width:0;">
+          <option value="" disabled selected>-- ยังไม่มีบอร์ด --</option>
         </select>
         <button class="hbtn" id="arduinoAddBoardBtn" type="button" style="flex:none;">เพิ่มชื่อบอร์ด</button>
+        <button class="hbtn" id="arduinoRemoveBoardBtn" type="button" style="flex:none;">ลบ</button>
       </div>
-      <input class="prompt-input" id="arduinoFqbnCustom" placeholder="เช่น FriendRobot:avr:nano" style="display:none;">
     </div>
 
     <div style="margin-bottom:10px;">
@@ -640,12 +674,33 @@ async function refreshSaveList(){
       <button class="openb" title="เปิด">เปิด</button>
       <button class="del" title="ลบ">ลบ</button>`;
     el.querySelector('.openb').onclick = ()=> loadProject(p.id);
-    el.querySelector('.del').onclick = (e)=>{ e.stopPropagation(); if(confirm('ลบโปรเจกต์ "'+p.name+'" ?')) deleteProject(p.id); };
+    el.querySelector('.del').onclick = async (e)=>{ e.stopPropagation(); if(await showConfirm('ลบโปรเจกต์ "'+p.name+'" ?')) deleteProject(p.id); };
     list.appendChild(el);
   });
 }
 
 /* ============================= HELPERS ============================= */
+// แทน window.confirm() แบบ native — ใช้ modal ในหน้าเว็บแทน เพราะ native confirm()
+// บน Electron (โดยเฉพาะหน้าต่างแบบ frameless) ทำให้โฟกัสค้างจน <select> dropdown กดไม่ขึ้นหลังปิด dialog
+function showConfirm(message){
+  return new Promise((resolve)=>{
+    const modal = document.getElementById('customConfirmModal');
+    document.getElementById('customConfirmMsg').textContent = message;
+    modal.style.display = 'flex';
+    const okBtn = document.getElementById('customConfirmOkBtn');
+    const cancelBtn = document.getElementById('customConfirmCancelBtn');
+    const cleanup = (result)=>{
+      modal.style.display = 'none';
+      okBtn.onclick = null;
+      cancelBtn.onclick = null;
+      modal.onclick = null;
+      resolve(result);
+    };
+    okBtn.onclick = ()=> cleanup(true);
+    cancelBtn.onclick = ()=> cleanup(false);
+    modal.onclick = (e)=>{ if(e.target.id === 'customConfirmModal') cleanup(false); };
+  });
+}
 function escapeHtml(s){ return (s+'').replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 function showToast(msg){
   const t = document.getElementById('toast');
@@ -758,10 +813,10 @@ function renderFnList(){
     const el = document.createElement('div');
     el.className = 'fn-item' + (fn.id===state.selectedFnId ? ' active':'');
     el.innerHTML = `<span class="dot"></span><span class="name">${escapeHtml(fn.name)}()</span><span class="del">x</span>`;
-    el.onclick = (e)=>{
+    el.onclick = async (e)=>{
       if(e.target.classList.contains('del')){
         if(state.functions.length===1){ showToast('ต้องมีอย่างน้อย 1 ฟังก์ชัน'); return; }
-        if(!confirm('ลบฟังก์ชัน "'+fn.name+'" ?')) return;
+        if(!await showConfirm('ลบฟังก์ชัน "'+fn.name+'" ?')) return;
         state.functions = state.functions.filter(f=>f.id!==fn.id);
         if(state.selectedFnId===fn.id) state.selectedFnId = state.functions[0].id;
         renderAll();
@@ -793,9 +848,9 @@ function renderFnManagerList(){
       <button class="icon-btn del" title="ลบ" style="flex:none;">x</button>
     `;
     el.querySelector('.name-input').oninput = (e)=>{ fn.name = e.target.value; renderPreview(); renderFnList(); };
-    el.querySelector('.del').onclick = ()=>{
+    el.querySelector('.del').onclick = async ()=>{
       if(state.functions.length===1){ showToast('ต้องมีอย่างน้อย 1 ฟังก์ชัน'); return; }
-      if(!confirm('ลบฟังก์ชัน "'+fn.name+'" ?')) return;
+      if(!await showConfirm('ลบฟังก์ชัน "'+fn.name+'" ?')) return;
       state.functions = state.functions.filter(f=>f.id!==fn.id);
       if(state.selectedFnId===fn.id) state.selectedFnId = state.functions[0].id;
       renderAll();
@@ -1198,7 +1253,7 @@ document.getElementById('installCliBtn').onclick = ()=>{
 };
 document.getElementById('installFriendRobotBtn').onclick = async ()=>{
   if(!window.arduinoAPI || !window.arduinoAPI.installFriendRobot){ showToast('ใช้ได้เฉพาะในแอป Electron'); return; }
-  const res = await runInstallAction('installFriendRobotBtn', window.arduinoAPI.installFriendRobot, 'กำลังติดตั้ง...', 'ติดตั้งไลบรารี Friend Robot อัตโนมัติ');
+  const res = await runInstallAction('installFriendRobotBtn', window.arduinoAPI.installFriendRobot, 'กำลังติดตั้ง...', 'ติดตั้งไลบรารี Friend Robot อัตโนมัติ (AVR)');
   if(res && res.boards && res.boards.length){
     populateFriendRobotBoards(res.boards);
     // เซฟรายชื่อบอร์ด Friend Robot ที่เพิ่งติดตั้งไว้ ให้ยังอยู่ในดรอปดาวน์แม้ปิดแอปแล้วเปิดใหม่
@@ -1235,7 +1290,6 @@ async function restoreFriendRobotBoards(){
       const exists = Array.from(sel.options).some(o=>o.value===savedSelected.value.fqbn);
       if(exists){
         sel.value = savedSelected.value.fqbn;
-        document.getElementById('arduinoFqbnCustom').style.display = 'none';
       }
     }
   }catch(e){}
@@ -1254,22 +1308,45 @@ function populateFriendRobotBoards(boards){
     opt.textContent = `${b.name} (${b.fqbn})`;
     group.appendChild(opt);
   });
-  const customOpt = sel.querySelector('option[value="__custom__"]');
-  sel.insertBefore(group, customOpt);
+  sel.appendChild(group);
   if(boards[0]){
     sel.value = boards[0].fqbn;
-    document.getElementById('arduinoFqbnCustom').style.display = 'none';
   }
 }
 
-/* ---- ปุ่ม "เพิ่มชื่อบอร์ด": ให้ผู้ใช้พิมพ์ชื่อบอร์ด + FQBN เองแล้วเก็บไว้ในดรอปดาวน์ถาวร ---- */
-document.getElementById('arduinoAddBoardBtn').onclick = async ()=>{
-  const name = (prompt('ตั้งชื่อบอร์ด (เช่น Friend Robot V2)') || '').trim();
-  if(!name) return;
-  const fqbn = (prompt('กรอก FQBN ของบอร์ด (เช่น FriendRobot:avr:nano)') || '').trim();
-  if(!fqbn) return;
-  await addCustomBoard({ name, fqbn });
+/* ---- ปุ่ม "เพิ่มชื่อบอร์ด": เปิดฟอร์มให้กรอกชื่อบอร์ด + FQBN แล้วเก็บไว้ในดรอปดาวน์ถาวร ---- */
+document.getElementById('arduinoAddBoardBtn').onclick = ()=>{
+  document.getElementById('addBoardNameInput').value = '';
+  document.getElementById('addBoardFqbnInput').value = '';
+  document.getElementById('addBoardError').style.display = 'none';
+  document.getElementById('addBoardModal').style.display = 'flex';
+  document.getElementById('addBoardNameInput').focus();
 };
+document.getElementById('cancelAddBoardBtn').onclick = ()=>{
+  document.getElementById('addBoardModal').style.display = 'none';
+};
+document.getElementById('addBoardModal').onclick = (e)=>{
+  if(e.target.id === 'addBoardModal') e.currentTarget.style.display = 'none';
+};
+document.getElementById('confirmAddBoardBtn').onclick = async ()=>{
+  const name = document.getElementById('addBoardNameInput').value.trim();
+  const fqbn = document.getElementById('addBoardFqbnInput').value.trim();
+  const errEl = document.getElementById('addBoardError');
+  if(!name || !fqbn){
+    errEl.textContent = 'กรุณากรอกทั้งชื่อบอร์ดและ FQBN';
+    errEl.style.display = 'block';
+    return;
+  }
+  await addCustomBoard({ name, fqbn });
+  document.getElementById('addBoardModal').style.display = 'none';
+  showToast('เพิ่มบอร์ด "' + name + '" แล้ว');
+};
+// กด Enter ในช่องกรอกให้เท่ากับกดปุ่ม "เพิ่ม"
+['addBoardNameInput','addBoardFqbnInput'].forEach(id=>{
+  document.getElementById(id).addEventListener('keydown', (e)=>{
+    if(e.key === 'Enter'){ e.preventDefault(); document.getElementById('confirmAddBoardBtn').click(); }
+  });
+});
 
 function populateCustomBoards(boards){
   const sel = document.getElementById('arduinoFqbnSelect');
@@ -1284,8 +1361,7 @@ function populateCustomBoards(boards){
     opt.textContent = `${b.name} (${b.fqbn})`;
     group.appendChild(opt);
   });
-  const customOpt = sel.querySelector('option[value="__custom__"]');
-  sel.insertBefore(group, customOpt);
+  sel.appendChild(group);
 }
 
 async function addCustomBoard(board){
@@ -1301,7 +1377,6 @@ async function addCustomBoard(board){
   boards.push(board);
   populateCustomBoards(boards);
   sel.value = board.fqbn;
-  document.getElementById('arduinoFqbnCustom').style.display = 'none';
   if(window.storage && window.storage.set){
     try{
       window.storage.set('customBoards', boards);
@@ -1309,6 +1384,54 @@ async function addCustomBoard(board){
     }catch(e){}
   }
 }
+
+// ปุ่ม "ลบ": ลบเฉพาะบอร์ดที่อยู่ในกลุ่ม "เพิ่มเอง" ออกจากดรอปดาวน์และไฟล์ที่เซฟไว้
+document.getElementById('arduinoRemoveBoardBtn').onclick = async ()=>{
+  const sel = document.getElementById('arduinoFqbnSelect');
+  const opt = sel.options[sel.selectedIndex];
+  if(!opt || !opt.parentElement || opt.parentElement.tagName !== 'OPTGROUP' || opt.parentElement.label !== 'เพิ่มเอง'){
+    showToast('ลบได้เฉพาะบอร์ดที่เพิ่มเอง');
+    return;
+  }
+  const fqbn = opt.value;
+  const label = opt.textContent;
+  if(!await showConfirm('ลบบอร์ด "' + label + '" ออกจากรายการ?')) return;
+
+  // อ่านรายการปัจจุบันจากที่แสดงอยู่ใน dropdown (DOM) เป็นหลัก แทนการเชื่อ storage.get() เพียงอย่างเดียว
+  // ป้องกันกรณีอ่านไฟล์พลาด/ค้าง แล้วได้ boards=[] มาเขียนทับจนลบบอร์ดที่เพิ่มเองหายหมดทั้งลิสต์
+  const domBoards = Array.from(sel.querySelectorAll('optgroup[label="เพิ่มเอง"] option')).map(o=>({
+    fqbn: o.value, name: o.textContent.replace(/\s*\([^)]*\)\s*$/, '')
+  }));
+  let boards = domBoards;
+  let readFromStorageOk = false;
+  if(window.storage && window.storage.get){
+    try{
+      const saved = await window.storage.get('customBoards');
+      if(saved && Array.isArray(saved.value)){ boards = saved.value; readFromStorageOk = true; }
+    }catch(e){
+      console.error('อ่านรายการบอร์ดที่เพิ่มเองไม่สำเร็จ ใช้รายการจากหน้าจอแทน', e);
+    }
+  }
+  if(!readFromStorageOk && domBoards.length && boards.length === 0){
+    // storage อ่านไม่ได้จริงๆ (ไม่ใช่แค่ลิสต์ว่างเปล่าจริง) -> หยุดก่อน ไม่เขียนทับข้อมูล
+    boards = domBoards;
+  }
+  boards = boards.filter(b=>b.fqbn !== fqbn);
+  populateCustomBoards(boards);
+  sel.value = '';
+  if(window.storage && window.storage.set){
+    try{ window.storage.set('customBoards', boards); }catch(e){}
+  }
+  if(window.storage && window.storage.delete){
+    try{
+      const savedSelected = await window.storage.get('friendRobotSelectedBoard');
+      if(savedSelected && savedSelected.value && savedSelected.value.fqbn === fqbn){
+        window.storage.delete('friendRobotSelectedBoard');
+      }
+    }catch(e){}
+  }
+  showToast('ลบบอร์ดแล้ว');
+};
 
 async function refreshArduinoPorts(){
   const sel = document.getElementById('arduinoPortSelect');
@@ -1331,19 +1454,14 @@ async function refreshArduinoPorts(){
   sel.innerHTML = boards.map(b=>
     `<option value="${escapeHtml(b.port)}" data-fqbn="${escapeHtml(b.fqbn||'')}">${escapeHtml(b.port)} — ${escapeHtml(b.name)}</option>`
   ).join('');
-  // ถ้าตรวจพบ FQBN ของบอร์ดที่เสียบอยู่ ให้เลือกให้อัตโนมัติในดรอปดาวน์บอร์ด
-  const first = boards[0];
-  if(first && first.fqbn){
-    const fqbnSel = document.getElementById('arduinoFqbnSelect');
-    const opt = Array.from(fqbnSel.options).find(o=>o.value===first.fqbn);
-    if(opt){ fqbnSel.value = first.fqbn; document.getElementById('arduinoFqbnCustom').style.display='none'; }
-  }
+  // หมายเหตุ: จงใจไม่ auto-select บอร์ดที่ตรวจพบจากพอร์ตอีกต่อไป
+  // เพราะ dropdown บอร์ดต้อง "จำค่าที่ผู้ใช้เลือกไว้" เท่านั้น (ตั้งค่าไว้ใน restoreFriendRobotBoards())
+  // ห้ามให้ auto-detect เขียนทับค่าที่ผู้ใช้เลือก/บันทึกไว้เด็ดขาด
 }
 
 document.getElementById('arduinoFqbnSelect').addEventListener('change', (e)=>{
-  document.getElementById('arduinoFqbnCustom').style.display = (e.target.value === '__custom__') ? 'block' : 'none';
   // เซฟชื่อบอร์ดที่เลือกไว้ล่าสุด (รวมกรณีเลือกบอร์ด Friend Robot เอง)
-  if(window.storage && window.storage.set && e.target.value !== '__custom__'){
+  if(window.storage && window.storage.set){
     const opt = e.target.options[e.target.selectedIndex];
     try{ window.storage.set('friendRobotSelectedBoard', { fqbn: opt.value, name: opt.textContent }); }catch(err){}
   }
@@ -1353,31 +1471,36 @@ document.getElementById('arduinoRefreshBtn').onclick = refreshArduinoPorts;
 document.getElementById('btnArduinoUpload').onclick = async ()=>{
   document.getElementById('arduinoLog').textContent = '';
   document.getElementById('arduinoModal').style.display = 'flex';
+  updateSketchPathLabel(); // รีเซ็ตสถานะปุ่มอัปโหลดตาม selectedSketchDir ปัจจุบันทุกครั้งที่เปิดหน้าต่าง
   if(window.arduinoAPI && window.arduinoAPI.checkCli){
     const chk = await window.arduinoAPI.checkCli();
     if(!chk.installed){ arduinoLog(chk.error || 'ไม่พบ arduino-cli'); }
     else { arduinoLog('พบ arduino-cli: ' + chk.version); }
   }
   await restoreFriendRobotBoards();
-  refreshArduinoPorts();
+  await refreshArduinoPorts();
 };
 document.getElementById('cancelArduinoBtn').onclick = ()=> document.getElementById('arduinoModal').style.display='none';
 document.getElementById('arduinoModal').onclick = (e)=>{ if(e.target.id==='arduinoModal') e.currentTarget.style.display='none'; };
 
 /* ---- เลือกโฟลเดอร์โปรเจกต์ที่มีอยู่แล้วบนเครื่อง เพื่ออัปโหลดจากไฟล์ .ino ตัวนั้นโดยตรง ---- */
+/* บังคับ: ต้องเลือกโฟลเดอร์โปรเจกต์ที่มีไฟล์ .ino ก่อน ถึงจะกดปุ่มอัปโหลดได้ */
 let selectedSketchDir = null;
 function updateSketchPathLabel(){
   const label = document.getElementById('arduinoSketchPathLabel');
   const clearBtn = document.getElementById('arduinoClearFolderBtn');
+  const confirmBtn = document.getElementById('confirmArduinoBtn');
   if(selectedSketchDir){
     label.textContent = selectedSketchDir;
     label.style.color = 'var(--brass)';
     clearBtn.style.display = 'inline-flex';
   } else {
-    label.textContent = 'ยังไม่ได้เลือก — จะใช้โค้ดปัจจุบันบนแคนวาสแทน';
+    label.textContent = 'ยังไม่ได้เลือก — กรุณาเลือกโฟลเดอร์โปรเจกต์ที่มีไฟล์ .ino ก่อนจึงจะอัปโหลดได้';
     label.style.color = 'var(--text-dim)';
     clearBtn.style.display = 'none';
   }
+  // ห้ามกดอัปโหลดถ้ายังไม่ได้เลือกโฟลเดอร์โปรเจกต์ (.ino)
+  confirmBtn.disabled = !selectedSketchDir;
 }
 document.getElementById('arduinoSelectFolderBtn').onclick = async ()=>{
   if(!window.nativeFile || !window.nativeFile.selectSketchFolder){
@@ -1386,7 +1509,7 @@ document.getElementById('arduinoSelectFolderBtn').onclick = async ()=>{
   }
   const res = await window.nativeFile.selectSketchFolder();
   if(!res) return; // ยกเลิก
-  if(res.error){ arduinoLog('ผิดพลาด: ' + res.error); return; }
+  if(res.error){ arduinoLog('ผิดพลาด: ' + res.error); updateSketchPathLabel(); return; }
   selectedSketchDir = res.sketchDir;
   arduinoLog('> เลือกโปรเจกต์: ' + res.inoFile);
   updateSketchPathLabel();
@@ -1397,31 +1520,48 @@ document.getElementById('arduinoClearFolderBtn').onclick = ()=>{
 };
 
 document.getElementById('confirmArduinoBtn').onclick = async ()=>{
+  if(!selectedSketchDir){
+    arduinoLog('กรุณาเลือกโฟลเดอร์โปรเจกต์ที่มีไฟล์ .ino ก่อน');
+    return;
+  }
   if(!window.arduinoAPI || !window.arduinoAPI.upload){
     showToast('ฟีเจอร์นี้ใช้ได้เฉพาะในแอป Electron เท่านั้น');
     return;
   }
   const fqbnSel = document.getElementById('arduinoFqbnSelect');
-  const fqbn = fqbnSel.value === '__custom__'
-    ? document.getElementById('arduinoFqbnCustom').value.trim()
-    : fqbnSel.value;
+  const fqbn = fqbnSel.value;
   const port = document.getElementById('arduinoPortSelect').value;
-  if(!fqbn){ arduinoLog('กรุณาเลือก/กรอกบอร์ด (FQBN) ก่อน'); return; }
+  if(!fqbn){ arduinoLog('กรุณาเลือกบอร์ด (FQBN) ก่อน — ถ้ายังไม่มีในรายการ กดปุ่ม "เพิ่มชื่อบอร์ด"'); return; }
   if(!port){ arduinoLog('กรุณาเลือกพอร์ตก่อน'); return; }
 
   const btn = document.getElementById('confirmArduinoBtn');
   btn.disabled = true;
   btn.textContent = 'กำลังอัปโหลด...';
-  const res = await window.arduinoAPI.upload({
-    code: generateFullCpp(),
-    name: state.name,
-    fqbn, port,
-    sketchDir: selectedSketchDir || undefined
-  });
-  btn.disabled = false;
-  btn.textContent = 'คอมไพล์ + อัปโหลด';
-  if(res && res.error) arduinoLog('ผิดพลาด: ' + res.error);
-  showToast(res && res.success ? 'อัปโหลดสำเร็จ' : 'อัปโหลดไม่สำเร็จ');
+  try{
+    let code;
+    try{
+      code = generateFullCpp();
+    }catch(genErr){
+      arduinoLog('ผิดพลาด: สร้างโค้ดจากแคนวาสไม่สำเร็จ - ' + (genErr && genErr.message ? genErr.message : genErr));
+      showToast('อัปโหลดไม่สำเร็จ: สร้างโค้ดไม่ได้');
+      return;
+    }
+    const res = await window.arduinoAPI.upload({
+      code,
+      name: state.name,
+      fqbn, port,
+      sketchDir: selectedSketchDir || undefined
+    });
+    if(res && res.error) arduinoLog('ผิดพลาด: ' + res.error);
+    showToast(res && res.success ? 'อัปโหลดสำเร็จ' : 'อัปโหลดไม่สำเร็จ');
+  }catch(err){
+    arduinoLog('ผิดพลาด: ' + (err && err.message ? err.message : err));
+    showToast('อัปโหลดไม่สำเร็จ');
+  }finally{
+    // สำคัญ: ต้องปลดล็อกปุ่มเสมอ ไม่ว่าจะสำเร็จหรือ error ไม่งั้นปุ่มจะค้างกดไม่ได้ถาวร
+    btn.disabled = false;
+    btn.textContent = 'คอมไพล์ + อัปโหลด';
+  }
 };
 
 document.getElementById('btnSave').onclick = ()=>{
@@ -1439,8 +1579,8 @@ document.getElementById('confirmSaveBtn').onclick = async ()=>{
 };
 document.getElementById('saveModal').onclick = (e)=>{ if(e.target.id==='saveModal') e.currentTarget.style.display='none'; };
 
-document.getElementById('btnNew').onclick = ()=>{
-  if(!confirm('เริ่มโปรเจกต์ใหม่? งานที่ยังไม่บันทึกจะหายไป')) return;
+document.getElementById('btnNew').onclick = async ()=>{
+  if(!await showConfirm('เริ่มโปรเจกต์ใหม่? งานที่ยังไม่บันทึกจะหายไป')) return;
   currentProjectId = null;
   state = defaultProject('โปรเจกต์ไม่มีชื่อ');
   renderAll();

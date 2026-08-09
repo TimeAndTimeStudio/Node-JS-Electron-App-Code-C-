@@ -17,7 +17,7 @@
   "build": {
     "appId": "com.robotbytat.app",
     "productName": "Robot By TAT",
-    "copyright": "Copyright © Robot By TAT",
+    "copyright": "Copyright © Time And Time Studio",
     "files": [
       "**/*",
       "!build/*.psd"

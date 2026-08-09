@@ -179,13 +179,10 @@ ipcMain.handle('file:saveIno', async (event, content, suggestedName) => {
 // หรือดาวน์โหลด/ติดตั้งอัตโนมัติจาก GitHub Releases ของ arduino/arduino-cli มาเก็บไว้ในโฟลเดอร์ของแอปเอง
 // อ้างอิง: https://github.com/arduino/arduino-cli/releases
 
-// URL รายการ Additional Boards Manager สำหรับ Friend Robot (บอร์ด Nano/Pro/Hifi และหุ่นยนต์ Racer X)
+// URL รายการ Additional Boards Manager สำหรับ Friend Robot รุ่น AVR (Nano / Pro / Hifi)
+// จำกัดให้ดาวน์โหลด/ติดตั้งเฉพาะแพ็กเกจ AVR เท่านั้น (ไม่ดึง ESP32/RP2040 อีกต่อไป)
 const FRIEND_ROBOT_BOARD_URLS = [
-  'https://dl.espressif.com/dl/package_esp32_index.json',
-  'https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json',
-  'https://raw.githubusercontent.com/friend-anupong/FRIENDROBOT_LIBRARY/main/package_FriendRobot_AVR_index.json',
-  'https://raw.githubusercontent.com/friend-anupong/FRIENDROBOT_LIBRARY/main/package_FriendRobot_ESP32_index.json',
-  'https://raw.githubusercontent.com/friend-anupong/FRIENDROBOT_LIBRARY/refs/heads/main/package_FriendRobot_RP_index.json'
+  'https://raw.githubusercontent.com/friend-anupong/FRIENDROBOT_LIBRARY/main/package_FriendRobot_AVR_index.json'
 ].join(',');
 
 function binDir() {
@@ -372,14 +369,14 @@ ipcMain.handle('arduino:installCli', async (event) => {
   return installCliInternal(send);
 });
 
-// ---- ติดตั้งไลบรารี/บอร์ด Friend Robot อัตโนมัติ ----
+// ---- ติดตั้งไลบรารี/บอร์ด Friend Robot อัตโนมัติ (เฉพาะ AVR เท่านั้น) ----
 // เทียบเท่าขั้นตอนใน Arduino IDE: File > Preferences > Additional Boards Manager URLs
-// แล้วไปที่ Tools > Board > Boards Manager ค้นหา "friend robot" แล้วกด Install ทั้ง 3 รายการ
+// แล้วไปที่ Tools > Board > Boards Manager ค้นหา "friend robot" แล้วกด Install
 ipcMain.handle('arduino:installFriendRobot', async (event) => {
   const win = BrowserWindow.fromWebContents(event.sender);
   const send = (line) => { try { win.webContents.send('arduino:installLog', String(line)); } catch (e) {} };
   try {
-    send('> เพิ่ม Additional Boards Manager URLs และอัปเดตดัชนีบอร์ด...');
+    send('> เพิ่ม Additional Boards Manager URLs และอัปเดตดัชนีบอร์ด (เฉพาะ AVR)...');
     const upd = await runCli(['core', 'update-index', '--additional-urls', FRIEND_ROBOT_BOARD_URLS]);
     if (upd.stdout) send(upd.stdout.trim());
     if (upd.error) {
@@ -405,7 +402,7 @@ ipcMain.handle('arduino:installFriendRobot', async (event) => {
     }
     const targets = platforms.filter(p => /friend/i.test(p.id || '') || /friend/i.test((p.name || p.releases && '') || ''));
     if (targets.length === 0) {
-      const msg = 'ไม่พบแพ็กเกจ Friend Robot จาก Boards Manager URLs ที่กำหนด — ตรวจสอบการเชื่อมต่ออินเทอร์เน็ตหรือ URL อีกครั้ง';
+      const msg = 'ไม่พบแพ็กเกจ Friend Robot (AVR) จาก Boards Manager URL ที่กำหนด — ตรวจสอบการเชื่อมต่ออินเทอร์เน็ตหรือ URL อีกครั้ง';
       send(msg);
       return { success: false, error: msg };
     }
@@ -427,18 +424,9 @@ ipcMain.handle('arduino:installFriendRobot', async (event) => {
       if (ok) installedIds.push(t.id);
     }
 
-    // ไลบรารี Servo จำเป็นสำหรับหุ่นยนต์/บอร์ด Friend Robot ที่ควบคุมมอเตอร์เซอร์โว ติดตั้งมาให้ด้วย
-    send('> กำลังติดตั้งไลบรารี Servo ...');
-    const libRes = await new Promise((resolve) => {
-      const proc = spawn(getCliCommand(), ['lib', 'install', 'Servo']);
-      proc.stdout.on('data', d => send(d.toString()));
-      proc.stderr.on('data', d => send(d.toString()));
-      proc.on('error', err => { send('เกิดข้อผิดพลาด: ' + err.message); resolve(false); });
-      proc.on('close', code => {
-        send(code === 0 ? '> ติดตั้งไลบรารี Servo สำเร็จ' : ('> ติดตั้งไลบรารี Servo ไม่สำเร็จ (exit code ' + code + ')'));
-        resolve(code === 0);
-      });
-    });
+    // หมายเหตุ: ไม่ต้องติดตั้งไลบรารี Servo แยกต่างหาก เพราะไลบรารีนี้ถูกบันเดิลมากับ
+    // แพ็กเกจ Friend Robot (AVR) core อยู่แล้ว (libraries/Servo) การติดตั้งซ้ำจะทำให้ได้ไลบรารี
+    // สองชุดที่อาจคนละเวอร์ชันกัน เสี่ยง conflict ตอนคอมไพล์
 
     // ดึงรายชื่อบอร์ดทั้งหมดที่มีในแพ็กเกจ Friend Robot ที่เพิ่งติดตั้ง เพื่อโชว์ในหน้าแอป
     send('> กำลังดึงรายชื่อบอร์ดของ Friend Robot ...');
@@ -466,7 +454,7 @@ ipcMain.handle('arduino:installFriendRobot', async (event) => {
 
     const success = installedIds.length === targets.length;
     send(success ? '> ติดตั้งไลบรารี Friend Robot ครบทุกแพ็กเกจแล้ว' : ('> ติดตั้งสำเร็จบางส่วน: ' + installedIds.join(', ')));
-    return { success, installed: installedIds, total: targets.map(t => t.id), servoInstalled: libRes, boards };
+    return { success, installed: installedIds, total: targets.map(t => t.id), boards };
   } catch (err) {
     send('เกิดข้อผิดพลาด: ' + err.message);
     return { success: false, error: err.message };
@@ -526,27 +514,18 @@ ipcMain.handle('file:selectSketchFolder', async (event) => {
 ipcMain.handle('arduino:upload', async (event, opts) => {
   const win = BrowserWindow.fromWebContents(event.sender);
   const send = (line) => { try { win.webContents.send('arduino:log', String(line)); } catch (e) {} };
-  const { code, name, fqbn, port, sketchDir: chosenSketchDir } = opts || {};
+  const { name, fqbn, port, sketchDir: chosenSketchDir } = opts || {};
+  if (!chosenSketchDir) return { success: false, error: 'กรุณาเลือกโฟลเดอร์โปรเจกต์ที่มีไฟล์ .ino ก่อน' };
   if (!fqbn) return { success: false, error: 'กรุณาเลือก/กรอกบอร์ด (FQBN) ก่อน' };
   if (!port) return { success: false, error: 'กรุณาเลือกพอร์ตก่อน' };
   if (!getCliCommand()) return { success: false, error: 'ยังไม่ได้ติดตั้ง arduino-cli กรุณากดปุ่ม "ติดตั้ง arduino-cli อัตโนมัติ" ก่อน' };
   try {
-    let sketchDir;
-    if (chosenSketchDir) {
-      if (!fs.existsSync(chosenSketchDir)) {
-        send('ไม่พบโฟลเดอร์ที่เลือก: ' + chosenSketchDir);
-        return { success: false, error: 'ไม่พบโฟลเดอร์ที่เลือก' };
-      }
-      sketchDir = chosenSketchDir;
-      send(`> ใช้โปรเจกต์จากโฟลเดอร์ที่เลือก: ${sketchDir}`);
-    } else {
-      const baseName = ((name || 'sketch').replace(/[^a-zA-Z0-9_]/g, '_')) || 'sketch';
-      sketchDir = path.join(app.getPath('temp'), 'jigsaw-cpp-arduino', baseName);
-      if (!fs.existsSync(sketchDir)) fs.mkdirSync(sketchDir, { recursive: true });
-      const sketchFile = path.join(sketchDir, baseName + '.ino');
-      fs.writeFileSync(sketchFile, code || '', 'utf-8');
-      send(`> ไม่ได้เลือกโฟลเดอร์ ใช้โค้ดปัจจุบันบนแคนวาสแทน — เตรียม sketch ที่ ${sketchDir}`);
+    if (!fs.existsSync(chosenSketchDir)) {
+      send('ไม่พบโฟลเดอร์ที่เลือก: ' + chosenSketchDir);
+      return { success: false, error: 'ไม่พบโฟลเดอร์ที่เลือก' };
     }
+    const sketchDir = chosenSketchDir;
+    send(`> ใช้โปรเจกต์จากโฟลเดอร์ที่เลือก: ${sketchDir}`);
 
     send(`> คอมไพล์และอัปโหลดไปยังบอร์ด ${fqbn} ที่พอร์ต ${port} ...`);
 
