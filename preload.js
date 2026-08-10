@@ -13,6 +13,8 @@ contextBridge.exposeInMainWorld('nativeFile', {
   saveIno: (content, suggestedName) => ipcRenderer.invoke('file:saveIno', content, suggestedName),
   saveInoDirect: (content, filePath) => ipcRenderer.invoke('file:saveInoDirect', content, filePath),
   selectSketchFolder: () => ipcRenderer.invoke('file:selectSketchFolder'),
+  openProjectJson: () => ipcRenderer.invoke('file:openProjectJson'),
+  downloadProjectJson: (content, suggestedName) => ipcRenderer.invoke('file:downloadProjectJson', content, suggestedName),
   openStoreFolder: () => ipcRenderer.invoke('file:openStoreFolder'),
   getStoreDir: () => ipcRenderer.invoke('file:getStoreDir'),
 });

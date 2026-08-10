@@ -373,7 +373,9 @@
     <div class="sidebar-panel" data-panel="projects" id="panel-projects">
       <div class="section-title">โปรเจกต์ที่บันทึกไว้</div>
       <div class="save-list" id="saveList"></div>
-      <button class="addfn" id="openFolderBtn" style="margin-top:10px;">เปิดโฟลเดอร์ไฟล์บนเครื่อง</button>
+      <button class="addfn" id="importJsonBtn" style="margin-top:10px;">เพิ่มไฟล์ .json</button>
+      <button class="addfn" id="downloadJsonBtn" style="margin-top:6px;">ดาวน์โหลดโปรเจกต์ .json</button>
+      <button class="addfn" id="openFolderBtn" style="margin-top:6px;">เปิดโฟลเดอร์ไฟล์บนเครื่อง</button>
       <div class="empty-note" id="storePathNote" style="margin-top:8px; word-break:break-all;"></div>
     </div>
   </div>
@@ -587,7 +589,7 @@ function defaultProject(name){
     functions: [
       {
         id: fnId, name:'main', returnType:'void',
-        blocks: []
+        blocks: [], comment: ''
       }
     ]
   };
@@ -746,7 +748,9 @@ function fnSignature(fn){
   return `void ${fn.name}()`;
 }
 function fnToCpp(fn){
-  return `${fnSignature(fn)} {\n${blocksToCpp(fn.blocks, 1)}\n}`;
+  const commentLines = (fn.comment || '').split('\n').filter(l=>l.trim()!=='').map(l=>'// ' + l).join('\n');
+  const header = commentLines ? commentLines + '\n' : '';
+  return `${header}${fnSignature(fn)} {\n${blocksToCpp(fn.blocks, 1)}\n}`;
 }
 function generateFullCpp(){
   return state.functions.map(fnToCpp).join('\n\n') + '\n';
@@ -850,12 +854,16 @@ function renderFnManagerList(){
   state.functions.forEach(fn=>{
     const el = document.createElement('div');
     el.className = 'block palette-item';
-    el.style.cssText = 'display:flex; align-items:center; gap:8px;';
+    el.style.cssText = 'display:flex; flex-direction:column; gap:6px; align-items:stretch;';
     el.innerHTML = `
-      <input class="txt name-input" style="flex:1; min-width:0;" spellcheck="false" value="${escapeHtml(fn.name)}">
-      <button class="icon-btn del" title="ลบ" style="flex:none;">x</button>
+      <div style="display:flex; align-items:center; gap:8px;">
+        <input class="txt name-input" style="flex:1; min-width:0;" spellcheck="false" value="${escapeHtml(fn.name)}">
+        <button class="icon-btn del" title="ลบ" style="flex:none;">x</button>
+      </div>
+      <textarea class="txt comment-input" placeholder="คอมเมนต์อธิบายฟังก์ชันนี้ (ไม่บังคับ)" spellcheck="false" rows="2" style="resize:vertical; font-size:12px;">${escapeHtml(fn.comment || '')}</textarea>
     `;
     el.querySelector('.name-input').oninput = (e)=>{ fn.name = e.target.value; renderPreview(); renderFnList(); };
+    el.querySelector('.comment-input').oninput = (e)=>{ fn.comment = e.target.value; renderPreview(); };
     el.querySelector('.del').onclick = async ()=>{
       if(state.functions.length===1){ showToast('ต้องมีอย่างน้อย 1 ฟังก์ชัน'); return; }
       if(!await showConfirm('ลบฟังก์ชัน "'+fn.name+'" ?')) return;
@@ -1608,6 +1616,57 @@ document.getElementById('btnNew').onclick = async ()=>{
   renderAll();
 };
 
+// ---- เพิ่มไฟล์ .json: รองรับเฉพาะไฟล์ดิบที่ระบบเซฟไว้ในโฟลเดอร์ "Robot By TAT" เท่านั้น ----
+// รูปแบบไฟล์ดิบ: { key: "project:xxx", value: "<json string ของ payload {id,name,savedAt,data}>" }
+function extractProjectStateFromImportedJson(raw){
+  if (!raw || typeof raw.value !== 'string') return null;
+  let payload;
+  try{ payload = JSON.parse(raw.value); }catch(e){ return null; }
+  if (!payload || !payload.data || !(payload.data.functions || payload.data.paletteBlocks)) return null;
+  return { state: payload.data, name: payload.name };
+}
+
+document.getElementById('importJsonBtn').onclick = async ()=>{
+  if(!window.nativeFile || !window.nativeFile.openProjectJson){
+    showToast('ฟีเจอร์นี้ใช้ได้เฉพาะในแอป Electron เท่านั้น');
+    return;
+  }
+  const res = await window.nativeFile.openProjectJson();
+  if(!res) return; // ผู้ใช้กดยกเลิก
+  if(res.error){ showToast(res.error); return; }
+  const extracted = extractProjectStateFromImportedJson(res.data);
+  if(!extracted){
+    showToast('ไฟล์นี้ไม่ใช่ไฟล์โปรเจกต์ .json แบบดิบจากโฟลเดอร์ Robot By TAT');
+    return;
+  }
+  // เพิ่มเป็นโปรเจกต์ใหม่เสมอ (ไม่ทับโปรเจกต์เดิมที่กำลังเปิดอยู่)
+  currentProjectId = null;
+  inoExportPath = null;
+  state = extracted.state;
+  if(extracted.name) state.name = extracted.name;
+  if(!state.paletteBlocks) state.paletteBlocks = [];
+  if(!state.selectedFnId && state.functions && state.functions[0]) state.selectedFnId = state.functions[0].id;
+  renderAll();
+  document.getElementById('projName').textContent = state.name;
+  showToast('นำเข้าข้อมูลจาก .json แล้ว — กด "บันทึก" เองเมื่อต้องการเซฟเป็นโปรเจกต์ใหม่');
+};
+
+// ---- ดาวน์โหลดโปรเจกต์ปัจจุบันเป็นไฟล์ .json (รูปแบบดิบเดียวกับที่เซฟในโฟลเดอร์ Robot By TAT) ----
+document.getElementById('downloadJsonBtn').onclick = async ()=>{
+  if(!window.nativeFile || !window.nativeFile.downloadProjectJson){
+    showToast('ฟีเจอร์นี้ใช้ได้เฉพาะในแอป Electron เท่านั้น');
+    return;
+  }
+  const id = currentProjectId || uid();
+  const payload = { id, name: state.name, savedAt: Date.now(), data: state };
+  const raw = { key: 'project:' + id, value: JSON.stringify(payload) };
+  const suggested = (state.name || 'project').replace(/[^a-zA-Z0-9_\-ก-๙ ]/g,'_') + '.json';
+  const res = await window.nativeFile.downloadProjectJson(JSON.stringify(raw), suggested);
+  if(!res) return;
+  if(res.error){ showToast('ดาวน์โหลดไม่สำเร็จ: ' + res.error); return; }
+  showToast('ดาวน์โหลดไฟล์ .json แล้ว: ' + res.filePath);
+};
+
 document.getElementById('activityAddFn').onclick = ()=>{
   document.getElementById('fnManagerModal').style.display = 'flex';
   document.getElementById('fnNameInput').value = '';
@@ -1623,7 +1682,7 @@ document.getElementById('fnAddBtn').onclick = ()=>{
   const n = state.functions.length + 1;
   const name = nameInput.value.trim() || ('myFunction'+n);
   const id = uid();
-  state.functions.push({ id, name, returnType:'void', blocks:[] });
+  state.functions.push({ id, name, returnType:'void', blocks:[], comment:'' });
   state.selectedFnId = id;
   nameInput.value = '';
   renderAll();

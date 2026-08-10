@@ -491,6 +491,43 @@ ipcMain.handle('arduino:listBoards', async () => {
   }
 });
 
+// ---- เปิด dialog ให้ผู้ใช้เลือกที่บันทึกไฟล์โปรเจกต์ .json (รูปแบบดิบเดียวกับที่เก็บในโฟลเดอร์ Robot By TAT) ----
+ipcMain.handle('file:downloadProjectJson', async (event, content, suggestedName) => {
+  const win = BrowserWindow.fromWebContents(event.sender);
+  const res = await dialog.showSaveDialog(win, {
+    title: 'ดาวน์โหลดไฟล์โปรเจกต์ (.json)',
+    defaultPath: suggestedName || 'project.json',
+    filters: [{ name: 'Project JSON', extensions: ['json'] }]
+  });
+  if (res.canceled || !res.filePath) return null;
+  try {
+    let filePath = res.filePath;
+    if (!filePath.toLowerCase().endsWith('.json')) filePath += '.json';
+    fs.writeFileSync(filePath, content, 'utf-8');
+    return { filePath };
+  } catch (err) {
+    return { error: err.message };
+  }
+});
+
+// ---- เปิด dialog ให้ผู้ใช้เลือกไฟล์ .json ของโปรเจกต์ (ไฟล์ดิบจากโฟลเดอร์ Robot By TAT) เพื่อ "เพิ่ม" เป็นโปรเจกต์ใหม่ ----
+ipcMain.handle('file:openProjectJson', async (event) => {
+  const win = BrowserWindow.fromWebContents(event.sender);
+  const res = await dialog.showOpenDialog(win, {
+    title: 'เลือกไฟล์โปรเจกต์ (.json)',
+    properties: ['openFile'],
+    filters: [{ name: 'Project JSON', extensions: ['json'] }]
+  });
+  if (res.canceled || !res.filePaths || !res.filePaths[0]) return null;
+  try {
+    const content = fs.readFileSync(res.filePaths[0], 'utf-8');
+    const data = JSON.parse(content);
+    return { data, filePath: res.filePaths[0] };
+  } catch (err) {
+    return { error: 'อ่านไฟล์ .json ไม่สำเร็จ: ' + err.message };
+  }
+});
+
 // ---- เปิด dialog ให้ผู้ใช้เลือก "โฟลเดอร์โปรเจกต์" (sketch folder) ที่มีอยู่แล้วบนเครื่อง ----
 // ใช้ตอนอัปโหลด: ผู้ใช้เลือกโฟลเดอร์ที่มีไฟล์ .ino อยู่ข้างในโดยตรง (ไม่ใช่โค้ดจากแคนวาส)
 ipcMain.handle('file:selectSketchFolder', async (event) => {
