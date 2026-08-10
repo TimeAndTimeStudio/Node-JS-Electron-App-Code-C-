@@ -493,7 +493,27 @@
       </div>
     </div>
 
-    <div class="code-box" id="arduinoLog" style="height:170px; overflow:auto; white-space:pre-wrap; font-size:11.5px; margin-bottom:10px;"></div>
+    <div style="display:flex; justify-content:flex-end; margin-bottom:4px;">
+      <button class="hbtn" id="arduinoCopyLogBtn" type="button">คัดลอก log</button>
+    </div>
+    <div class="code-box" id="arduinoLog" style="height:170px; overflow:auto; white-space:pre-wrap; font-size:11.5px; margin-bottom:10px; user-select:text; -webkit-user-select:text;"></div>
+
+    <script>
+      document.getElementById('arduinoCopyLogBtn').addEventListener('click', async ()=>{
+        const box = document.getElementById('arduinoLog');
+        try{
+          await navigator.clipboard.writeText(box.textContent || '');
+          showToast('คัดลอก log แล้ว');
+        }catch(e){
+          // สำรอง: เลือกข้อความทั้งหมดให้ผู้ใช้กด Ctrl+C เอง ถ้า clipboard API ใช้ไม่ได้
+          const range = document.createRange();
+          range.selectNodeContents(box);
+          const sel = window.getSelection();
+          sel.removeAllRanges();
+          sel.addRange(range);
+        }
+      });
+    </script>
 
     <div class="modal-actions">
       <button class="hbtn" id="cancelArduinoBtn">ปิด</button>
@@ -1452,7 +1472,7 @@ async function refreshArduinoPorts(){
     return;
   }
   sel.innerHTML = boards.map(b=>
-    `<option value="${escapeHtml(b.port)}" data-fqbn="${escapeHtml(b.fqbn||'')}">${escapeHtml(b.port)} — ${escapeHtml(b.name)}</option>`
+    `<option value="${escapeHtml(b.port)}">${escapeHtml(b.port)}</option>`
   ).join('');
   // หมายเหตุ: จงใจไม่ auto-select บอร์ดที่ตรวจพบจากพอร์ตอีกต่อไป
   // เพราะ dropdown บอร์ดต้อง "จำค่าที่ผู้ใช้เลือกไว้" เท่านั้น (ตั้งค่าไว้ใน restoreFriendRobotBoards())

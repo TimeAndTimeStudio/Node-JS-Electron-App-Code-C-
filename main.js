@@ -146,9 +146,7 @@ ipcMain.handle('file:saveCpp', async (event, content, suggestedName) => {
 });
 
 // ---- เปิด dialog ให้ผู้ใช้เลือกที่บันทึกไฟล์ .ino (Arduino sketch) ลงเครื่องโดยตรง ----
-// Arduino ต้องการให้ไฟล์ .ino อยู่ในโฟลเดอร์ที่ชื่อ "ตรงกัน" กับชื่อไฟล์เป๊ะๆ
-// (เช่น MySketch/MySketch.ino) ไม่งั้น arduino-cli / Arduino IDE จะคอมไพล์ไม่ได้
-// จึงต้องสร้างโฟลเดอร์ sketch ให้อัตโนมัติ ผู้ใช้แค่เลือกตำแหน่ง/ตั้งชื่อไฟล์ตามปกติ
+// บันทึกไฟล์ตรงตามตำแหน่ง/ชื่อที่ผู้ใช้เลือกเท่านั้น ไม่สร้างโฟลเดอร์ sketch ให้อัตโนมัติ
 ipcMain.handle('file:saveIno', async (event, content, suggestedName) => {
   const win = BrowserWindow.fromWebContents(event.sender);
   const res = await dialog.showSaveDialog(win, {
@@ -160,14 +158,8 @@ ipcMain.handle('file:saveIno', async (event, content, suggestedName) => {
   try {
     let filePath = res.filePath;
     if (!filePath.toLowerCase().endsWith('.ino')) filePath += '.ino';
-    const dir = path.dirname(filePath);
-    const baseName = (path.basename(filePath, '.ino').replace(/[^a-zA-Z0-9_]/g, '_')) || 'sketch';
-    // ถ้าผู้ใช้เลือกโฟลเดอร์ที่ชื่อไม่ตรงกับไฟล์อยู่แล้ว ให้สร้างโฟลเดอร์ย่อยชื่อตรงให้เอง
-    const sketchDir = path.basename(dir) === baseName ? dir : path.join(dir, baseName);
-    if (!fs.existsSync(sketchDir)) fs.mkdirSync(sketchDir, { recursive: true });
-    const finalPath = path.join(sketchDir, baseName + '.ino');
-    fs.writeFileSync(finalPath, content, 'utf-8');
-    return { filePath: finalPath, sketchDir };
+    fs.writeFileSync(filePath, content, 'utf-8');
+    return { filePath, sketchDir: path.dirname(filePath) };
   } catch (err) {
     console.error('file:saveIno failed', err);
     return { error: err.message };
@@ -474,12 +466,13 @@ ipcMain.handle('arduino:listBoards', async () => {
   try {
     const data = JSON.parse(stdout || '[]');
     const ports = data.detected_ports || (Array.isArray(data) ? data : []);
-    const boards = ports.map(p => ({
-      port: (p.port && p.port.address) || p.address || '',
-      protocol: (p.port && p.port.protocol) || p.protocol || '',
-      fqbn: (p.matching_boards && p.matching_boards[0] && p.matching_boards[0].fqbn) || '',
-      name: (p.matching_boards && p.matching_boards[0] && p.matching_boards[0].name) || 'ไม่ทราบชื่อบอร์ด'
-    })).filter(b => b.port);
+    // ไม่เช็คชื่อ/รุ่นบอร์ดจาก matching_boards แล้ว แสดงแค่พอร์ตที่เจอ
+    const boards = ports
+      .map(p => ({
+        port: (p.port && p.port.address) || p.address || '',
+        protocol: (p.port && p.port.protocol) || p.protocol || ''
+      }))
+      .filter(b => b.port);
     return { boards };
   } catch (e) {
     return { error: 'อ่านผลลัพธ์จาก arduino-cli ไม่สำเร็จ: ' + e.message };
