@@ -145,6 +145,18 @@ ipcMain.handle('file:saveCpp', async (event, content, suggestedName) => {
   return res.filePath;
 });
 
+// ---- บันทึกไฟล์ .ino ตรงไปยัง path ที่จำไว้แล้ว (ไม่เปิด dialog) ใช้ตอน auto-export หลังกดบันทึกโปรเจกต์ ----
+ipcMain.handle('file:saveInoDirect', async (event, content, filePath) => {
+  if (!filePath) return { error: 'ไม่มี path ที่จำไว้' };
+  try {
+    fs.writeFileSync(filePath, content, 'utf-8');
+    return { filePath };
+  } catch (err) {
+    console.error('file:saveInoDirect failed', err);
+    return { error: err.message };
+  }
+});
+
 // ---- เปิด dialog ให้ผู้ใช้เลือกที่บันทึกไฟล์ .ino (Arduino sketch) ลงเครื่องโดยตรง ----
 // บันทึกไฟล์ตรงตามตำแหน่ง/ชื่อที่ผู้ใช้เลือกเท่านั้น ไม่สร้างโฟลเดอร์ sketch ให้อัตโนมัติ
 ipcMain.handle('file:saveIno', async (event, content, suggestedName) => {

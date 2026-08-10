@@ -341,7 +341,6 @@
   <button class="hbtn" id="btnSave">บันทึก</button>
   <button class="hbtn" id="btnTogglePreview">พรีวิวโค้ด</button>
   <button class="hbtn" id="btnToggleFullscreen">เต็มจอ</button>
-  <button class="hbtn primary" id="btnExport">Export C++ (คัดลอก)</button>
   <button class="hbtn" id="btnExportIno">Export .ino</button>
   <button class="hbtn" id="btnArduinoUpload">อัปโหลดไป Arduino</button>
 </header>
@@ -493,27 +492,7 @@
       </div>
     </div>
 
-    <div style="display:flex; justify-content:flex-end; margin-bottom:4px;">
-      <button class="hbtn" id="arduinoCopyLogBtn" type="button">คัดลอก log</button>
-    </div>
-    <div class="code-box" id="arduinoLog" style="height:170px; overflow:auto; white-space:pre-wrap; font-size:11.5px; margin-bottom:10px; user-select:text; -webkit-user-select:text;"></div>
-
-    <script>
-      document.getElementById('arduinoCopyLogBtn').addEventListener('click', async ()=>{
-        const box = document.getElementById('arduinoLog');
-        try{
-          await navigator.clipboard.writeText(box.textContent || '');
-          showToast('คัดลอก log แล้ว');
-        }catch(e){
-          // สำรอง: เลือกข้อความทั้งหมดให้ผู้ใช้กด Ctrl+C เอง ถ้า clipboard API ใช้ไม่ได้
-          const range = document.createRange();
-          range.selectNodeContents(box);
-          const sel = window.getSelection();
-          sel.removeAllRanges();
-          sel.addRange(range);
-        }
-      });
-    </script>
+    <div class="code-box" id="arduinoLog" style="height:170px; overflow:auto; white-space:pre-wrap; font-size:11.5px; margin-bottom:10px;"></div>
 
     <div class="modal-actions">
       <button class="hbtn" id="cancelArduinoBtn">ปิด</button>
@@ -575,7 +554,12 @@
 <div class="toast" id="toast"></div>
 
 <script>
-document.addEventListener('dragstart', e => e.preventDefault());
+// ป้องกันการลากคัดลอกข้อความ/รูปออกนอกแอปโดยไม่ตั้งใจ แต่ต้องไม่ไปบล็อกการลาก block
+// ที่ตั้งค่า draggable=true เอง (ผ่านแถบลาก .drag-bar / .drag-handle) ไม่งั้นลาก block ไม่ได้เลย
+document.addEventListener('dragstart', e => {
+  if (e.target.closest('[draggable="true"]')) return;
+  e.preventDefault();
+});
 document.addEventListener('selectstart', e => {
   const t = e.target;
   if (t.tagName !== 'INPUT' && t.tagName !== 'TEXTAREA') e.preventDefault();
@@ -587,6 +571,9 @@ document.addEventListener('copy', e => {
 /* ============================= STATE ============================= */
 let state = null;
 let currentProjectId = null;
+// จำ path ไฟล์ .ino ไว้แค่ในหน่วยความจำของ session นี้เท่านั้น (ไม่ใส่ใน state ที่เซฟลง .json)
+// เพื่อให้ปิดแอปแล้วข้อมูล auto-export หายไป ต้องกด "Export .ino" ใหม่ทุกครั้งที่เปิดแอป
+let inoExportPath = null;
 let dragState = null; // { source:'palette', blockType } หรือ { source:'existing', arr, idx } ของสิ่งที่กำลังลากอยู่
 
 function uid(){ return 'b' + Math.random().toString(36).slice(2,10); }
@@ -663,6 +650,7 @@ async function loadProject(id){
     const payload = JSON.parse(r.value);
     state = payload.data;
     currentProjectId = payload.id;
+    inoExportPath = null; // เปลี่ยนโปรเจกต์แล้ว path .ino เดิมใช้ไม่ได้ ต้องกด Export .ino ใหม่
     if(!state.paletteBlocks) state.paletteBlocks = [];
     if(!state.selectedFnId && state.functions[0]) state.selectedFnId = state.functions[0].id;
     renderAll();
@@ -1220,10 +1208,6 @@ function renderPreview(){
 }
 
 /* ============================= EXPORT / SAVE UI ============================= */
-document.getElementById('btnExport').onclick = async ()=>{
-  try{ await navigator.clipboard.writeText(generateFullCpp()); showToast('คัดลอกโค้ด C++ แล้ว'); }
-  catch(e){ showToast('คัดลอกไม่สำเร็จ'); }
-};
 
 /* ============================= EXPORT .ino ============================= */
 document.getElementById('btnExportIno').onclick = async ()=>{
@@ -1235,8 +1219,24 @@ document.getElementById('btnExportIno').onclick = async ()=>{
   const res = await window.nativeFile.saveIno(generateFullCpp(), suggested);
   if(!res){ showToast('ยกเลิก หรือบันทึกไม่สำเร็จ'); return; }
   if(res.error){ showToast('บันทึกไม่สำเร็จ: ' + res.error); return; }
+  // จำ path ไฟล์ .ino ไว้แค่ session นี้ เพื่อให้ตอนกด "บันทึก" ครั้งต่อไป export ไฟล์นี้ซ้ำอัตโนมัติ
+  // (ไม่เซฟลง .json ตัวโปรเจกต์ ปิดแอปแล้วต้องกด Export .ino ใหม่)
+  inoExportPath = res.filePath;
   showToast('บันทึกไฟล์ .ino แล้ว: ' + res.filePath);
 };
+
+// export .ino ไปที่ path ที่จำไว้ใน inoExportPath แบบเงียบๆ (ไม่เปิด dialog)
+// เรียกใช้อัตโนมัติหลังกด "บันทึก" โปรเจกต์ ถ้ายังไม่เคยตั้ง path (Export .ino ยังไม่เคยกดใน session นี้) จะข้ามไปเฉยๆ
+async function autoExportIno(){
+  if(!inoExportPath) return;
+  if(!window.nativeFile || !window.nativeFile.saveInoDirect) return;
+  try{
+    const res = await window.nativeFile.saveInoDirect(generateFullCpp(), inoExportPath);
+    if(res && res.error){
+      showToast('อัปเดตไฟล์ .ino อัตโนมัติไม่สำเร็จ: ' + res.error);
+    }
+  }catch(e){}
+}
 
 /* ============================= ARDUINO UPLOAD ============================= */
 function arduinoLog(line){
@@ -1595,6 +1595,7 @@ document.getElementById('confirmSaveBtn').onclick = async ()=>{
   state.name = name;
   document.getElementById('saveModal').style.display='none';
   await saveProject(name);
+  await autoExportIno();
   document.getElementById('projName').textContent = state.name;
 };
 document.getElementById('saveModal').onclick = (e)=>{ if(e.target.id==='saveModal') e.currentTarget.style.display='none'; };
@@ -1602,6 +1603,7 @@ document.getElementById('saveModal').onclick = (e)=>{ if(e.target.id==='saveModa
 document.getElementById('btnNew').onclick = async ()=>{
   if(!await showConfirm('เริ่มโปรเจกต์ใหม่? งานที่ยังไม่บันทึกจะหายไป')) return;
   currentProjectId = null;
+  inoExportPath = null; // โปรเจกต์ใหม่ ต้องกด Export .ino ใหม่ถ้าอยากให้ auto-export
   state = defaultProject('โปรเจกต์ไม่มีชื่อ');
   renderAll();
 };

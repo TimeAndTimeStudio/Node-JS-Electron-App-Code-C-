@@ -11,6 +11,7 @@ contextBridge.exposeInMainWorld('storage', {
 contextBridge.exposeInMainWorld('nativeFile', {
   saveCpp: (content, suggestedName) => ipcRenderer.invoke('file:saveCpp', content, suggestedName),
   saveIno: (content, suggestedName) => ipcRenderer.invoke('file:saveIno', content, suggestedName),
+  saveInoDirect: (content, filePath) => ipcRenderer.invoke('file:saveInoDirect', content, filePath),
   selectSketchFolder: () => ipcRenderer.invoke('file:selectSketchFolder'),
   openStoreFolder: () => ipcRenderer.invoke('file:openStoreFolder'),
   getStoreDir: () => ipcRenderer.invoke('file:getStoreDir'),
